@@ -764,11 +764,9 @@ def show_home():
         "[Read the publication](https://onlinelibrary.wiley.com/doi/10.1002/pro.70548)"
     )
     st.divider()
-    dtu, dci, _ = st.columns([1, 2, 4], vertical_alignment="center")
-    with dtu:
-        st.image(str(ROOT / "assets/dtu.png"), width=42, caption="DTU")
-    with dci:
-        st.image(str(ROOT / "assets/danish-cancer-society.png"), width=104,
+    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        st.image(str(ROOT / "assets/dtu.png"), width=32, caption="DTU")
+        st.image(str(ROOT / "assets/danish-cancer-society.png"), width=88,
                  caption="Danish Cancer Institute")
 
 
