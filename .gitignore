@@ -1,0 +1,12 @@
+.DS_Store
+*.swp
+__pycache__/
+.venv/
+/app/catalog.json
+/app/plots/
+/app/structures/
+/qc-report.json
+*.xtc
+*.trr
+*.tpr
+*.zip

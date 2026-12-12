@@ -1,0 +1,26 @@
+uniprot_ac: P78352
+refseq_id: NP_001308004
+ensembl_transcript_id: ENST00000399506
+curators:
+  Eirini Giannakopoulou:
+    affiliation:
+      - DTU, Denmark
+      - DCI, Denmark
+reference: in_preparation
+simulations:
+  - id: charmm36m
+    structure_source: AFDB
+    construct_ranges:
+      - "312-394"
+    force_field: CHARMM36m
+    reported_length_ns: 1000
+    zenodo:
+      record_id: "25133431"
+      doi: "10.5281/zenodo.25133431"
+    replicates:
+      - id: md_rep1
+        bundle: DLG4_CHARMM36m_md_rep1.zip
+      - id: md_rep2
+        bundle: DLG4_CHARMM36m_md_rep2.zip
+      - id: md_rep3
+        bundle: DLG4_CHARMM36m_md_rep3.zip
