@@ -737,12 +737,32 @@ def show_entry_metadata(entry):
 def show_home():
     st.image(str(ROOT / "assets/mavisp.png"), width=280)
     st.title("MAVISp Ensemble Data")
-    st.write("Explore the molecular dynamics simulations and analyses used in MAVISp ensemble mode. "
-             "Browse by protein and replicate to view quality-control plots, inspect structures "
-             "and residue-level analyses, or download simulation files from Zenodo.")
+    st.write(
+        "The Cancer Structural Biology group at the Danish Cancer Institute and the Cancer "
+        "Systems Biology group at the Department of Health Technology, Technical University "
+        "of Denmark, designed this database of molecular dynamics simulations used in "
+        "MAVISp ensemble mode. Dr. Elena Papaleo heads both groups."
+    )
+    st.link_button(
+        "Open the MAVISp database at DTU Health Tech",
+        "https://services.healthtech.dtu.dk/services/MAVISp-1.0/",
+    )
+    st.write("Use the menu on the left to browse proteins, view analyses, and download simulations.")
     st.button("Browse simulations", type="primary", on_click=lambda: st.session_state.update(
         app_page="Browse simulations",
     ))
+    st.subheader("How to cite")
+    st.write(
+        "If you use MAVISp trajectories or analysis data in your research, cite the publication "
+        "that first reported the simulation, as listed in the protein entry. For some proteins, "
+        "the primary reference is the MAVISp publication below."
+    )
+    st.markdown(
+        "Arnaudi M, Utichi M, Degn K, Tiberti M, Beltrame L, Krzesińska K, et al. "
+        "MAVISp: A modular structure-based framework for protein variant effects. "
+        "*Protein Science*. 2026;35(5):e70548. "
+        "[Read the publication](https://onlinelibrary.wiley.com/doi/10.1002/pro.70548)"
+    )
     st.divider()
     dtu, dci, _ = st.columns([1, 2, 4], vertical_alignment="center")
     with dtu:
