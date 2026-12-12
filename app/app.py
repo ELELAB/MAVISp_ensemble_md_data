@@ -735,7 +735,6 @@ def show_entry_metadata(entry):
 
 
 def show_home():
-    st.image(str(ROOT / "assets/mavisp.png"), width=280)
     st.title("MAVISp Ensemble Data")
     st.write(
         "The Cancer Structural Biology group at the Danish Cancer Institute and the Cancer "
@@ -777,6 +776,7 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
+    st.sidebar.image(str(ROOT / "assets/mavisp.png"), width=176)
     page = st.sidebar.radio("Page", ("Home", "Browse simulations"), key="app_page")
     if page == "Home":
         show_home()
@@ -791,7 +791,6 @@ def main():
         return
 
     with st.sidebar:
-        st.image(str(ROOT / "assets/mavisp.png"), width=176)
         st.header("Browse simulations")
         entry = st.selectbox("Protein entry", entries, format_func=lambda item: item["id"])
         replicate = st.selectbox(
