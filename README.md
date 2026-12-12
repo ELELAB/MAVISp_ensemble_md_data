@@ -55,3 +55,20 @@ The validator reports results by protein, replicate, and module. Missing optiona
 ## Publishing the full collection
 
 A local server holds the full curated analysis tree and runs validation and export. GitHub holds the app, exporter, and a small set of examples for testing. The exporter produces `catalog.json` and compact plot and structure files, which are deployed together for Streamlit to read. The simulation bundles stay on Zenodo, and the app links directly to the matching bundle for each replicate.
+
+## Hosting on DTU Health Tech
+
+The Streamlit app uses a wide layout so the analysis plots and interactive
+structures have room. DTU Health Tech can link to the app from a service
+landing page, following the [existing MAVISp service](https://services.healthtech.dtu.dk/services/MAVISp-1.0/).
+The app includes the MAVISp and affiliation logos from the MAVISp repository.
+The Danish Cancer Institute is represented by the Danish Cancer Society mark
+used in MAVISp.
+
+Run Streamlit behind the service's HTTPS reverse proxy. If the public app URL
+uses a path prefix, set Streamlit's `server.baseUrlPath` to the agreed prefix.
+The proxy should pass WebSocket upgrades for the app. Start Streamlit from
+`app/` so it uses the checked-in theme. Set `MAVISP_ENSEMBLE_CATALOG` to the
+deployed catalog path if the release data is stored separately from the app.
+The publisher can update the catalogue and its assets together independently
+of the app code.

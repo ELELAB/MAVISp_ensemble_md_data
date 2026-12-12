@@ -751,6 +751,7 @@ def main():
         return
 
     with st.sidebar:
+        st.image(str(ROOT / "assets/mavisp.png"), width=176)
         st.header("Browse simulations")
         entry = st.selectbox("Protein entry", entries, format_func=lambda item: item["id"])
         replicate = st.selectbox(
@@ -760,6 +761,14 @@ def main():
         module = st.radio("Module", MODULES)
         if entry.get("mavisp_url"):
             st.link_button("Open MAVISp entry", entry["mavisp_url"])
+
+        st.divider()
+        dtu, dci = st.columns(2, vertical_alignment="center")
+        with dtu:
+            st.image(str(ROOT / "assets/dtu.png"), width=30, caption="DTU")
+        with dci:
+            st.image(str(ROOT / "assets/danish-cancer-society.png"), width=78,
+                     caption="Danish Cancer Institute")
 
     st.title(entry["id"])
     st.caption(f"MAVISp ensemble data  ·  {replicate['id']}")
