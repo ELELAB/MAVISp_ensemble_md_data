@@ -1,4 +1,4 @@
-# MAVISp_ensemble_md_data
+# MAVISp Ensemble MD Data
 
 This repository provides a curated example of the molecular dynamics simulations and analyses used in **MAVISp ensemble mode**. It includes a validator, an exporter, and a Streamlit app for exploring results by protein and replicate.
 
@@ -14,7 +14,9 @@ The Streamlit app displays a protein overview and has three sections for explori
 
 ## Data layout
 
-Each protein has a `metadata.yaml` with its identifiers, curators, study reference, simulation details, and Zenodo record. Each replicate has its own directory. When clustering metadata is available, the replicate’s `metadata.yaml` records the method, RMSD selection and cutoff, mean pairwise RMSD, and sampled frame count.
+Each protein has a `metadata.yaml` with its identifiers, curators, study reference, simulation details, and an `ensemble_files` repository URL. Each simulation uses the MAVISp fields
+`simulation_force_field` and `simulation_length` (in ns). The separate `zenodo`
+mapping identifies the record used to build direct bundle links. Each replicate has its own directory. When clustering metadata is available, the replicate’s `metadata.yaml` records the method, RMSD selection and cutoff, mean pairwise RMSD, and sampled frame count.
 
 ```text
 data/
@@ -56,11 +58,18 @@ The validator reports results by protein, replicate, and module. Missing optiona
 
 A local server holds the full curated analysis tree and runs validation and export. GitHub holds the app, exporter, and a small set of examples for testing. The exporter produces `catalog.json` and compact plot and structure files, which are deployed together for Streamlit to read. The simulation bundles stay on Zenodo, and the app links directly to the matching bundle for each replicate.
 
+## License and attribution
+
+- **Code** is released under [GPL-3.0](LICENSE).
+- **Data** in `data/` and the [DLG4 Zenodo record](https://doi.org/10.5281/zenodo.25133431) are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The DLG4 pLDDT scores are from the [AlphaFold Protein Structure Database](https://www.alphafold.com/), developed by Google DeepMind and EMBL-EBI and released under CC BY 4.0. The app maps the scores onto the simulation starting structure. Please cite [Jumper et al.](https://doi.org/10.1038/s41586-021-03819-2) and [Varadi et al.](https://doi.org/10.1093/nar/gkab1061) when using these data.
+
 ## Hosting on DTU Health Tech
 
 The Streamlit app uses a wide layout so the analysis plots and interactive
 structures have room. DTU Health Tech can link to the app from a service
-landing page, following the [existing MAVISp service](https://services.healthtech.dtu.dk/services/MAVISp-1.0/).
+landing page titled **MAVISp Ensemble MD Data**, following the [existing MAVISp service](https://services.healthtech.dtu.dk/services/MAVISp-1.0/).
 The app includes the MAVISp and affiliation logos from the MAVISp repository.
 The Danish Cancer Institute is represented by the Danish Cancer Society mark
 used in MAVISp.
