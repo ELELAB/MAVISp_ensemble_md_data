@@ -1,3 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed without any warranty. See the GNU General
+# Public License for details.
+
 """Validate a curated simulation tree and export quality-control plot data."""
 
 import argparse
@@ -5,7 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import numpy as np
 import pandas as pd
@@ -518,7 +528,17 @@ def validate_entry_metadata(protein):
                                     or not metadata["reference"].strip()):
         raise ValueError("reference must be a nonempty string when supplied")
     simulation, = metadata["simulations"]
-    for key in ("structure_source", "force_field"):
+    # Accept earlier pilot metadata when exporting existing server data.
+    for field, legacy in (("simulation_force_field", "force_field"),
+                          ("simulation_length", "reported_length_ns")):
+        if field not in simulation and legacy in simulation:
+            simulation[field] = simulation[legacy]
+    if "ensemble_files" in metadata:
+        value = metadata["ensemble_files"]
+        url = urlparse(value) if isinstance(value, str) else None
+        if url is None or url.scheme not in {"https", "http"} or not url.netloc:
+            raise ValueError("ensemble_files must be an HTTP(S) URL")
+    for key in ("structure_source", "simulation_force_field"):
         if not isinstance(simulation[key], str) or not simulation[key].strip():
             raise ValueError(f"{key} must be a nonempty string")
     if not isinstance(simulation["construct_ranges"], list) or not simulation["construct_ranges"]:
@@ -527,9 +547,9 @@ def validate_entry_metadata(protein):
         match = re.fullmatch(r"([1-9][0-9]*)-([1-9][0-9]*)", interval)
         if not match or int(match[1]) > int(match[2]):
             raise ValueError(f"invalid construct interval {interval!r}")
-    length = simulation["reported_length_ns"]
+    length = simulation["simulation_length"]
     if isinstance(length, bool) or not isinstance(length, (int, float)) or not np.isfinite(length) or length <= 0:
-        raise ValueError("reported_length_ns must be positive and finite")
+        raise ValueError("simulation_length must be positive and finite")
     zenodo = simulation["zenodo"]
     if not re.fullmatch(r"[1-9][0-9]*", str(zenodo["record_id"])):
         raise ValueError("Zenodo record_id must be numeric")
@@ -571,8 +591,9 @@ def build_entry(protein, release, tables, window_ns, audit):
         "reference": metadata.get("reference"),
         "structure_source": simulation["structure_source"],
         "construct": ", ".join(simulation["construct_ranges"]),
-        "force_field": simulation["force_field"],
-        "reported_length_ns": simulation["reported_length_ns"],
+        "simulation_force_field": simulation["simulation_force_field"],
+        "simulation_length": simulation["simulation_length"],
+        "ensemble_files": metadata.get("ensemble_files") or f"https://doi.org/{zenodo['doi']}",
         "dataset_doi": zenodo["doi"],
         "replicates": [],
     }
