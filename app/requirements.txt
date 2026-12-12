@@ -1,0 +1,6 @@
+streamlit>=1.68,<2
+altair>=5,<7
+numpy>=1.26,<3
+pandas>=2,<4
+PyYAML>=6,<7
+py3Dmol>=2.4,<4

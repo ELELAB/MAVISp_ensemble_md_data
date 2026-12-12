@@ -1,0 +1,18 @@
+# This file was created Tue Oct 21 22:32:32 2025
+# Created by:
+#                      :-) GROMACS - gmx cluster, 2024 (-:
+#
+# Command line:
+#   gmx_mpi cluster -f ..traj_prot_dt1000.xtc -s ..md_prot.tpr -dm rmsd_matrix.xpm -o rmsd_clust.xpm -g cluster.log -sz clust_size.xvg -cl clusters.pdb -clid clust_id.xvg -method gromos -cutoff 0.288858
+# gmx cluster is part of G R O M A C S:
+#
+# Georgetown Riga Oslo Madrid Amsterdam Chisinau Stockholm
+#
+@    title "Cluster Sizes"
+@    xaxis  label "Cluster #"
+@    yaxis  label "# Structures"
+@TYPE xy
+@g0 type bar
+       1      869
+       2       92
+       3       40

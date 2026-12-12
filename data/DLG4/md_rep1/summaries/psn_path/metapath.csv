@@ -1,0 +1,14 @@
+chain1,resid1,restype1,group1,chain2,resid2,restype2,group2,relative_recurrency
+A,318,ARG,sidechain,A,323,LEU,sidechain,37.93103448275862
+A,318,ARG,sidechain,A,386,VAL,sidechain,65.51724137931035
+A,318,ARG,sidechain,A,384,GLN,sidechain,31.03448275862069
+A,323,LEU,sidechain,A,325,PHE,sidechain,37.93103448275862
+A,325,PHE,sidechain,A,338,ILE,sidechain,41.37931034482759
+A,327,ILE,sidechain,A,336,ILE,sidechain,34.48275862068966
+A,336,ILE,sidechain,A,359,ILE,sidechain,93.10344827586206
+A,336,ILE,sidechain,A,375,ALA,sidechain,37.93103448275862
+A,338,ILE,sidechain,A,359,ILE,sidechain,51.724137931034484
+A,359,ILE,sidechain,A,388,ILE,sidechain,100.0
+A,362,VAL,sidechain,A,388,ILE,sidechain,37.93103448275862
+A,382,ALA,sidechain,A,386,VAL,sidechain,34.48275862068966
+A,386,VAL,sidechain,A,388,ILE,sidechain,93.10344827586206

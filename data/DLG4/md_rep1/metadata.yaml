@@ -1,0 +1,7 @@
+clustering:
+  software: GROMACS
+  method: gromos
+  rmsd_atom_selection: MainChain
+  rmsd_cutoff_nm: 0.288
+  mean_pairwise_rmsd_nm: 0.288
+  frame_count: 1000
