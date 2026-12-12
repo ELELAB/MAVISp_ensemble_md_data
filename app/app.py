@@ -819,10 +819,15 @@ def main():
         </style>
     """)
     st.sidebar.image(str(ROOT / "assets/mavisp.png"), width=176)
-    page = st.sidebar.radio("Page", ("Home", "Browse simulations"), key="app_page")
+    page = st.sidebar.radio("Page", ("Home", "Browse simulations", "Documentation"), key="app_page")
     if page == "Home":
         show_sidebar_affiliations()
         show_home()
+        return
+    if page == "Documentation":
+        show_sidebar_affiliations()
+        st.title("Documentation")
+        st.markdown((ROOT / "DOCUMENTATION.md").read_text(encoding="utf-8"))
         return
     try:
         entries = json.loads(CATALOG.read_text(encoding="utf-8"))["entries"]
