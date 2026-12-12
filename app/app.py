@@ -734,6 +734,24 @@ def show_entry_metadata(entry):
             st.link_button("Zenodo dataset citation", f"https://doi.org/{doi}")
 
 
+def show_home():
+    st.image(str(ROOT / "assets/mavisp.png"), width=280)
+    st.title("MAVISp Ensemble Data")
+    st.write("Explore the molecular dynamics simulations and analyses used in MAVISp ensemble mode. "
+             "Browse by protein and replicate to view quality-control plots, inspect structures "
+             "and residue-level analyses, or download simulation files from Zenodo.")
+    st.button("Browse simulations", type="primary", on_click=lambda: st.session_state.update(
+        app_page="Browse simulations",
+    ))
+    st.divider()
+    dtu, dci, _ = st.columns([1, 2, 4], vertical_alignment="center")
+    with dtu:
+        st.image(str(ROOT / "assets/dtu.png"), width=42, caption="DTU")
+    with dci:
+        st.image(str(ROOT / "assets/danish-cancer-society.png"), width=104,
+                 caption="Danish Cancer Institute")
+
+
 def main():
     st.set_page_config(
         page_title="MAVISp Ensemble Data",
@@ -741,6 +759,10 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
+    page = st.sidebar.radio("Page", ("Home", "Browse simulations"), key="app_page")
+    if page == "Home":
+        show_home()
+        return
     try:
         entries = json.loads(CATALOG.read_text(encoding="utf-8"))["entries"]
     except (OSError, ValueError, KeyError) as error:
