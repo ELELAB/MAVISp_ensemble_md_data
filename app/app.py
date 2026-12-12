@@ -762,11 +762,6 @@ def show_home():
         "*Protein Science*. 2026;35(5):e70548. "
         "[Read the publication](https://onlinelibrary.wiley.com/doi/10.1002/pro.70548)"
     )
-    st.divider()
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-        st.image(str(ROOT / "assets/dtu.png"), width=32, caption="DTU")
-        st.image(str(ROOT / "assets/danish-cancer-society.png"), width=88,
-                 caption="Danish Cancer Institute")
 
 
 def main():
@@ -776,8 +771,13 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    st.sidebar.image(str(ROOT / "assets/mavisp.png"), width=176)
-    page = st.sidebar.radio("Page", ("Home", "Browse simulations"), key="app_page")
+    with st.sidebar:
+        st.image(str(ROOT / "assets/mavisp.png"), width=176)
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            st.image(str(ROOT / "assets/dtu.png"), width=32, caption="DTU")
+            st.image(str(ROOT / "assets/danish-cancer-society.png"), width=88,
+                     caption="Danish Cancer Institute")
+        page = st.radio("Page", ("Home", "Browse simulations"), key="app_page")
     if page == "Home":
         show_home()
         return
@@ -800,14 +800,6 @@ def main():
         module = st.radio("Module", MODULES)
         if entry.get("mavisp_url"):
             st.link_button("Open MAVISp entry", entry["mavisp_url"])
-
-        st.divider()
-        dtu, dci = st.columns(2, vertical_alignment="center")
-        with dtu:
-            st.image(str(ROOT / "assets/dtu.png"), width=30, caption="DTU")
-        with dci:
-            st.image(str(ROOT / "assets/danish-cancer-society.png"), width=78,
-                     caption="Danish Cancer Institute")
 
     st.title(entry["id"])
     st.caption(f"MAVISp ensemble data  ·  {replicate['id']}")
