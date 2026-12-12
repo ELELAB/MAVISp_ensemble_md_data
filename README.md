@@ -7,12 +7,13 @@ The repository contains curated analysis inputs and a Streamlit browser. The
 simulation bundles are stored on [Zenodo](https://doi.org/10.5281/zenodo.25133431).
 
 - `data/DLG4/metadata.yaml` describes the protein, simulation, and deposited replicates.
-- `data/DLG4/md_rep1/` contains the first replicate's analysis files and clustering metadata.
+- `data/DLG4/md_rep1/` contains the full pilot analyses and clustering metadata.
+- `data/DLG4/md_rep2/` and `data/DLG4/md_rep3/` contain the quality-control inputs.
 - `app/` contains the local validator, catalog exporter, and Streamlit browser.
 
-Add the remaining replicates as `data/DLG4/md_rep2/` and `data/DLG4/md_rep3/`.
-Use the same module layout as `md_rep1`. Optional analysis files can be added
-incrementally. Generated catalogs and plot previews are built locally.
+The pilot demonstrates that a replicate can publish quality-control plots
+before the remaining ensemble analyses are ready. Optional analysis files can
+be added incrementally using the same module layout as `md_rep1`. Generated catalogs and plot previews are built locally.
 
 ## Validate and run
 
