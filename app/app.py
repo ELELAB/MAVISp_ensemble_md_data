@@ -764,6 +764,14 @@ def show_home():
     )
 
 
+def show_sidebar_affiliations():
+    with st.sidebar.container(key="sidebar_affiliations", horizontal=True,
+                              gap="small", vertical_alignment="center"):
+        st.image(str(ROOT / "assets/dtu.png"), width=32, caption="DTU")
+        st.image(str(ROOT / "assets/danish-cancer-society.png"), width=88,
+                 caption="Danish Cancer Institute")
+
+
 def main():
     st.set_page_config(
         page_title="MAVISp Ensemble Data",
@@ -771,14 +779,22 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    with st.sidebar:
-        st.image(str(ROOT / "assets/mavisp.png"), width=176)
-        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
-            st.image(str(ROOT / "assets/dtu.png"), width=32, caption="DTU")
-            st.image(str(ROOT / "assets/danish-cancer-society.png"), width=88,
-                     caption="Danish Cancer Institute")
-        page = st.radio("Page", ("Home", "Browse simulations"), key="app_page")
+    st.html("""
+        <style>
+        [data-testid="stSidebarUserContent"] > [data-testid="stVerticalBlock"] {
+            min-height: calc(100dvh - 7rem);
+        }
+        [data-testid="stSidebar"] .st-key-sidebar_affiliations,
+        [data-testid="stSidebar"] [data-testid="stVerticalBlock"]
+          > [data-testid="stLayoutWrapper"]:has(> .st-key-sidebar_affiliations) {
+            margin-top: auto;
+        }
+        </style>
+    """)
+    st.sidebar.image(str(ROOT / "assets/mavisp.png"), width=176)
+    page = st.sidebar.radio("Page", ("Home", "Browse simulations"), key="app_page")
     if page == "Home":
+        show_sidebar_affiliations()
         show_home()
         return
     try:
@@ -800,6 +816,8 @@ def main():
         module = st.radio("Module", MODULES)
         if entry.get("mavisp_url"):
             st.link_button("Open MAVISp entry", entry["mavisp_url"])
+
+    show_sidebar_affiliations()
 
     st.title(entry["id"])
     st.caption(f"MAVISp ensemble data  ·  {replicate['id']}")
