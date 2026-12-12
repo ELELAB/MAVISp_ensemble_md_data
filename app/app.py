@@ -1,3 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed without any warranty. See the GNU General
+# Public License for details.
+
 """Read-only browser for published MAVISp simulation files and analyses."""
 
 import json
@@ -42,6 +52,9 @@ def show_downloads(entry, replicate):
     st.caption(f"Files for {replicate['id']}. Use the matching trajectory and topology together.")
     if doi := entry.get("dataset_doi"):
         st.link_button(f"Cite dataset · {doi}", f"https://doi.org/{doi}")
+    if repository := entry.get("ensemble_files"):
+        if not entry.get("dataset_doi") or repository != f"https://doi.org/{entry['dataset_doi']}":
+            st.link_button("Open simulation repository", repository)
     assets = replicate.get("files", {})
     has_bundle = file_url(assets.get("bundle", {})) is not None
     for role, (title, description) in FILE_ROLES.items():
@@ -735,7 +748,7 @@ def show_entry_metadata(entry):
 
 
 def show_home():
-    st.title("MAVISp Ensemble Data")
+    st.title("MAVISp Ensemble MD Data")
     st.write(
         "The Cancer Structural Biology group at the Danish Cancer Institute and the Cancer "
         "Systems Biology group at the Department of Health Technology, Technical University "
@@ -750,6 +763,20 @@ def show_home():
     st.button("Browse simulations", type="primary", on_click=lambda: st.session_state.update(
         app_page="Browse simulations",
     ))
+    st.subheader("Data usage and attribution")
+    st.markdown(
+        "The curated analysis data and Zenodo simulation bundles are licensed under "
+        "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The application and exporter "
+        "code are licensed under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)."
+    )
+    st.markdown(
+        "AlphaFold predictions and pLDDT scores are from the "
+        "[AlphaFold Protein Structure Database](https://www.alphafold.com/), developed by "
+        "Google DeepMind and EMBL-EBI and released under CC BY 4.0. The viewer maps these "
+        "scores onto the simulation starting structure. Cite "
+        "[Jumper et al.](https://doi.org/10.1038/s41586-021-03819-2) and "
+        "[Varadi et al.](https://doi.org/10.1093/nar/gkab1061) when using these data."
+    )
     st.subheader("How to cite")
     st.write(
         "If you use MAVISp trajectories or analysis data in your research, cite the publication "
@@ -774,7 +801,7 @@ def show_sidebar_affiliations():
 
 def main():
     st.set_page_config(
-        page_title="MAVISp Ensemble Data",
+        page_title="MAVISp Ensemble MD Data",
         page_icon="🧬",
         layout="wide",
         initial_sidebar_state="expanded",
@@ -821,13 +848,14 @@ def main():
 
     st.title(entry["id"])
     st.caption(f"MAVISp ensemble data  ·  {replicate['id']}")
+    simulation_length = entry.get("simulation_length", entry.get("reported_length_ns"))
     metrics = st.columns(4)
     for column, (label, value) in zip(metrics, (
         ("UniProt", entry.get("accession")),
         ("Starting structure", entry.get("pdb") or entry.get("structure_source")),
-        ("Force field", entry.get("force_field")),
+        ("Force field", entry.get("simulation_force_field", entry.get("force_field"))),
         ("Reported simulation length",
-         f"{entry['reported_length_ns']:,} ns" if entry.get("reported_length_ns") else None),
+         f"{simulation_length:,} ns" if simulation_length else None),
     )):
         column.metric(label, value or "—")
     st.divider()

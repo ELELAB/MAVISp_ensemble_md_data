@@ -7,13 +7,14 @@ curators:
       - DTU, Denmark
       - DCI, Denmark
 reference: in_preparation
+ensemble_files: https://doi.org/10.5281/zenodo.25133431
 simulations:
   - id: charmm36m
     structure_source: AFDB
     construct_ranges:
       - "312-394"
-    force_field: CHARMM36m
-    reported_length_ns: 1000
+    simulation_force_field: CHARMM36m
+    simulation_length: 1000
     zenodo:
       record_id: "25133431"
       doi: "10.5281/zenodo.25133431"
