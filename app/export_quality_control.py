@@ -522,6 +522,8 @@ class Audit:
 def validate_entry_metadata(protein):
     metadata = yaml.safe_load((protein / "metadata.yaml").read_text())
     for key in ("uniprot_ac", "refseq_id", "ensembl_transcript_id"):
+        if key == "ensembl_transcript_id" and key not in metadata:
+            continue
         if not isinstance(metadata[key], str) or not metadata[key].strip():
             raise ValueError(f"{key} must be a nonempty string")
     if not isinstance(metadata["curators"], dict) or not metadata["curators"]:
@@ -583,14 +585,16 @@ def validate_simulation_metadata(simulation):
     if structure_family(construct_source) != structure_family(source) or construct_ranges != ranges:
         raise ValueError(f"{normalized}: construct_id must match structure_source and construct_ranges")
     simulation["construct_id"] = normalized
-    length = simulation["simulation_length"]
-    if isinstance(length, bool) or not isinstance(length, (int, float)) or not np.isfinite(length) or length <= 0:
+    length = simulation.get("simulation_length")
+    if "simulation_length" in simulation and (isinstance(length, bool) or not isinstance(length, (int, float))
+                                               or not np.isfinite(length) or length <= 0):
         raise ValueError("simulation_length must be positive and finite")
-    zenodo = simulation["zenodo"]
-    if not re.fullmatch(r"[1-9][0-9]*", str(zenodo["record_id"])):
-        raise ValueError("Zenodo record_id must be numeric")
-    if not isinstance(zenodo["doi"], str) or not zenodo["doi"].strip():
-        raise ValueError("Zenodo doi must be a nonempty string")
+    if "zenodo" in simulation:
+        zenodo = simulation["zenodo"]
+        if not isinstance(zenodo, dict) or not re.fullmatch(r"[1-9][0-9]*", str(zenodo.get("record_id"))):
+            raise ValueError("Zenodo record_id must be numeric")
+        if not isinstance(zenodo.get("doi"), str) or not zenodo["doi"].strip():
+            raise ValueError("Zenodo doi must be a nonempty string")
     runs = simulation["replicates"]
     if not isinstance(runs, list) or not runs:
         raise ValueError("declare at least one replicate")
@@ -602,7 +606,11 @@ def validate_simulation_metadata(simulation):
         if replicate in ids:
             raise ValueError(f"duplicate replicate ID {replicate!r}")
         ids.add(replicate)
+        if "bundle" not in run:
+            continue
         bundle = run["bundle"]
+        if "zenodo" not in simulation:
+            raise ValueError(f"{replicate}: a bundle requires a Zenodo record")
         if not isinstance(bundle, str) or not bundle.endswith(".zip") or Path(bundle).name != bundle:
             raise ValueError(f"{replicate}: expected a Zenodo ZIP filename")
 
@@ -617,7 +625,7 @@ def build_entry(protein, release, tables, window_ns, audit):
         "id": protein.name,
         "accession": metadata["uniprot_ac"],
         "refseq_id": metadata["refseq_id"],
-        "ensembl_transcript_id": metadata["ensembl_transcript_id"],
+        "ensembl_transcript_id": metadata.get("ensembl_transcript_id"),
         "curators": metadata["curators"],
         "reference": metadata.get("reference"),
         "constructs": [],
@@ -632,16 +640,16 @@ def build_entry(protein, release, tables, window_ns, audit):
 def build_construct(protein, metadata, simulation, legacy, release, tables, window_ns, audit):
     construct_id = simulation["construct_id"]
     construct_path = protein if legacy else protein / construct_id
-    zenodo = simulation["zenodo"]
+    zenodo = simulation.get("zenodo", {})
     entry = {
         "id": construct_id,
         "structure_source": simulation["structure_source"],
         "construct": ", ".join(simulation["construct_ranges"]),
         "simulation_force_field": simulation["simulation_force_field"],
-        "simulation_length": simulation["simulation_length"],
+        "simulation_length": simulation.get("simulation_length"),
         "ensemble_files": simulation.get("ensemble_files") or metadata.get("ensemble_files")
-                          or f"https://doi.org/{zenodo['doi']}",
-        "dataset_doi": zenodo["doi"],
+                          or (f"https://doi.org/{zenodo['doi']}" if zenodo else None),
+        "dataset_doi": zenodo.get("doi"),
         "replicates": [],
     }
     for run in simulation["replicates"]:
@@ -655,13 +663,14 @@ def build_construct(protein, metadata, simulation, legacy, release, tables, wind
 
         if not run_path.is_dir():
             audit.add("WARNING", protein.name, replicate, "replicate", run_path,
-                      "Declared replicate has a download bundle but no local analysis folder", construct=construct_id)
-        bundle = run["bundle"]
-        asset = {
-            "name": bundle,
-            "url": f"https://zenodo.org/api/records/{quote(str(zenodo['record_id']), safe='')}"
-                   f"/files/{quote(bundle, safe='')}/content",
-        }
+                      "Declared replicate has no local analysis folder", construct=construct_id)
+        files = {}
+        if bundle := run.get("bundle"):
+            files["bundle"] = {
+                "name": bundle,
+                "url": f"https://zenodo.org/api/records/{quote(str(zenodo['record_id']), safe='')}"
+                       f"/files/{quote(bundle, safe='')}/content",
+            }
         folder = Path(protein.name) / construct_id / replicate
         rmsf = None
         quality_control = []
@@ -805,7 +814,7 @@ def build_construct(protein, metadata, simulation, legacy, release, tables, wind
             if analysis:
                 ensemble_analyses.append(analysis)
 
-        entry["replicates"].append({"id": replicate, "files": {"bundle": asset},
+        entry["replicates"].append({"id": replicate, "files": files,
                                     "quality_control": quality_control,
                                     "ensemble_analyses": ensemble_analyses})
     return entry

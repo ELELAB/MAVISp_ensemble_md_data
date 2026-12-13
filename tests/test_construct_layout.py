@@ -3,6 +3,7 @@
 
 import copy
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -186,6 +187,63 @@ class ConstructLayoutTests(unittest.TestCase):
             self.assertIn("WAIVED range_mismatch", rerun.stdout)
             self.assertEqual(rerun.stdout.count("SKIPPED ERROR:"), 4)
             self.assertEqual(len(list(destination.rglob("*.xvg"))), 10)
+
+    def test_generates_and_exports_qc_only_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saturation = root / "saturation"
+            source = root / "raw"
+            destination = root / "curated"
+            ensemble = saturation / "WDR89/ensemble_mode"
+            (ensemble / "stability/md_25/AFDB_4-351").mkdir(parents=True)
+            (ensemble / "metadata.yaml").write_text(yaml.safe_dump({
+                "uniprot_ac": "Q96FK6", "refseq_id": "NP_542397",
+                "curators": {"Example curator": {"affiliation": ["DTU"]}},
+                "simulation_force_field": ["CHARMM36m"], "simulation_length": [1000],
+            }))
+            fixture = REPO / "data/DLG4/AFDB_312-394/md_rep1/timeseries"
+            for replicate, force_field in enumerate(("CHARMM36", "CHARMM36m"), 1):
+                md = source / f"study/wdr89/free/AF_4-351/replicate{replicate}/{force_field}/md"
+                analysis = md / "Mol_An"
+                analysis.mkdir(parents=True)
+                (md / "production.xtc").touch()
+                for name in QC_FILES:
+                    shutil.copyfile(next(fixture.glob(f"*/{name}")), analysis / name)
+            incomplete = source / "study/wdr89/free/AF_4-351/replicate3/CHARMM36/md"
+            incomplete.mkdir(parents=True)
+            (incomplete / "production.xtc").touch()
+
+            args = (destination, "--source", source, "--saturation", saturation,
+                    "--apply", "--skip-errors", "--generate-metadata")
+            imported = self.run_script("import_ensemble_qc.py", *args)
+            self.assertEqual(imported.returncode, 1)
+            self.assertIn("SKIPPED ERROR:", imported.stdout)
+            target = destination / "WDR89/metadata.yaml"
+            metadata = yaml.safe_load(target.read_text())
+            simulation, = metadata["simulations"]
+            self.assertEqual(simulation["simulation_force_field"], "CHARMM36m")
+            self.assertEqual(simulation["simulation_length"], 1000)
+            self.assertEqual(simulation["construct_id"], "AFDB_4-351")
+            self.assertEqual(simulation["replicates"], [{"id": "md_rep1"}, {"id": "md_rep2"}])
+            self.assertNotIn("ensembl_transcript_id", metadata)
+
+            metadata["reference"] = "Curated citation"
+            target.write_text(yaml.safe_dump(metadata))
+            rerun = self.run_script("import_ensemble_qc.py", *args)
+            self.assertEqual(rerun.returncode, 1)
+            self.assertEqual(yaml.safe_load(target.read_text()), metadata)
+            release = root / "release"
+            result = self.run_script("export_quality_control.py", destination, release)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            entry, = json.loads((release / "catalog.json").read_text())["entries"]
+            self.assertEqual(entry["id"], "WDR89")
+            self.assertIsNone(entry["ensembl_transcript_id"])
+            construct, = entry["constructs"]
+            self.assertEqual(construct["simulation_force_field"], "CHARMM36m")
+            self.assertIsNone(construct["dataset_doi"])
+            for replicate in construct["replicates"]:
+                self.assertEqual(replicate["files"], {})
+                self.assertEqual(len(replicate["quality_control"]), 3)
 
     def test_export_scopes_assets_and_bundles_by_construct(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -176,6 +176,75 @@ def audit_constructs(observed, saturation, exceptions):
     return blocked
 
 
+def canonical_force_field(value):
+    return "CHARMM36m" if value in {"CHARMM36", "CHARMM36m"} else value
+
+
+def curated_length(curated, force_field):
+    fields = curated.get("simulation_force_field")
+    lengths = curated.get("simulation_length")
+    fields = fields if isinstance(fields, list) else [fields]
+    lengths = lengths if isinstance(lengths, list) else [lengths]
+    if len(fields) != len(lengths):
+        return None
+    matching = {length for field, length in zip(fields, lengths)
+                if isinstance(field, str) and canonical_force_field(field) == force_field
+                and type(length) in (int, float) and 0 < length < float("inf")}
+    return next(iter(matching)) if len(matching) == 1 else None
+
+
+def write_metadata(yaml, saturation, destination, gene, runs):
+    curated_path = saturation / gene / "ensemble_mode" / "metadata.yaml"
+    curated = yaml.safe_load(curated_path.read_text())
+    target = destination / gene / "metadata.yaml"
+    metadata = yaml.safe_load(target.read_text()) if target.exists() else {}
+    for key in ("uniprot_ac", "refseq_id", "curators", "reference", "ensemble_files"):
+        if curated.get(key):
+            metadata.setdefault(key, curated[key])
+    transcript = (curated.get("ensembl_transcript_id") or curated.get("transcript_ID")
+                  or (curated.get("transcript_id")))
+    if isinstance(transcript, str) and transcript.strip():
+        metadata.setdefault("ensembl_transcript_id", transcript)
+    for key in ("uniprot_ac", "refseq_id", "curators"):
+        if not metadata.get(key):
+            raise ValueError(f"{curated_path}: missing {key}")
+    if not metadata.get("ensembl_transcript_id"):
+        print(f"WARNING {gene}: no curated Ensembl transcript ID")
+
+    simulations = metadata.setdefault("simulations", [])
+    by_construct = {item.get("construct_id") or normalize_construct(
+        "_".join([item["structure_source"], *item["construct_ranges"]])
+    ): item for item in simulations}
+    for construct, replicate, force_field in runs:
+        source, ranges = parse_construct(construct)
+        if construct not in by_construct:
+            simulation = {"id": construct, "construct_id": construct, "structure_source": source,
+                          "construct_ranges": ranges, "simulation_force_field": force_field,
+                          "replicates": []}
+            by_construct[construct] = simulation
+            simulations.append(simulation)
+        simulation = by_construct[construct]
+        existing_field = simulation.get("simulation_force_field", simulation.get("force_field", force_field))
+        if canonical_force_field(existing_field) != force_field:
+            raise ValueError(f"{construct}: imported force field {force_field} conflicts with {existing_field}")
+        simulation["simulation_force_field"] = force_field
+        if "simulation_length" not in simulation and "reported_length_ns" not in simulation:
+            length = curated_length(curated, force_field)
+            if length is None:
+                print(f"WARNING {gene} {construct}: no unambiguous curated length for {force_field}")
+            else:
+                simulation["simulation_length"] = length
+        if all(run["id"] != replicate for run in simulation["replicates"]):
+            simulation["replicates"].append({"id": replicate})
+
+    serialized = yaml.safe_dump(metadata, sort_keys=False, allow_unicode=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        staged = Path(temp) / "metadata.yaml"
+        staged.write_text(serialized)
+        staged.replace(target)
+    print(f"METADATA {target}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", nargs="?", type=Path, help="Root of mavisp_ensemble_md_data")
@@ -191,7 +260,16 @@ def main():
                       help="Report raw and curated MD construct differences without copying files")
     parser.add_argument("--skip-errors", action="store_true",
                         help="With --apply, copy only runs that pass all checks")
+    parser.add_argument("--generate-metadata", action="store_true",
+                        help="With --apply, create or update protein metadata for successful runs")
     args = parser.parse_args()
+    if args.generate_metadata:
+        if not args.apply:
+            parser.error("--generate-metadata requires --apply")
+        try:
+            import yaml
+        except ImportError:
+            parser.error("--generate-metadata requires PyYAML")
     if args.skip_errors and not args.apply:
         parser.error("--skip-errors requires --apply")
     if args.destination is None and not args.audit_constructs:
@@ -305,11 +383,11 @@ def main():
             continue
         _, folder = folders[0]
         unchanged += run_unchanged
-        plans.append((folder.parent, copies))
+        plans.append(((gene, construct, replicate), folder.parent, copies))
         for source, destination in copies:
             print(f"{'PLAN' if args.apply else 'WOULD COPY'} {source} -> {destination}")
 
-    to_copy = sum(len(copies) for _, copies in plans)
+    to_copy = sum(len(copies) for _, _, copies in plans)
     print(f"{len({gene for gene, _, _ in runs})} genes, {len(runs)} gene/construct/replicate groups "
           f"· {to_copy} to copy · {unchanged} unchanged · {skipped} skipped without XTC · "
           f"{variants} variant runs skipped · {errors} errors")
@@ -318,7 +396,8 @@ def main():
     if args.apply:
         copied = 0
         completed = 0
-        for folder, copies in plans:
+        metadata_runs = defaultdict(list)
+        for (gene, construct, replicate), folder, copies in plans:
             published = []
             try:
                 for source, destination in copies:
@@ -333,15 +412,27 @@ def main():
                         print(f"ERROR could not remove incomplete run file {path}: {cleanup_error}")
                 failed_runs.append(folder)
                 if not args.skip_errors:
-                    parser.exit(1, "Import stopped after a copy error.\n")
+                    break
                 continue
             copied += len(published)
             completed += 1
+            if args.generate_metadata:
+                force_field = canonical_force_field(folder.parent.name)
+                metadata_runs[gene].append((construct, replicate, force_field))
         print(f"Copied {copied} files across {completed} eligible runs (including unchanged runs).")
+        metadata_errors = 0
+        for gene, imported in sorted(metadata_runs.items()):
+            try:
+                write_metadata(yaml, args.saturation, args.destination, gene, imported)
+            except (OSError, KeyError, TypeError, ValueError, AttributeError, yaml.YAMLError) as error:
+                print(f"ERROR {gene}: could not generate metadata: {error}")
+                metadata_errors += 1
         if failed_runs:
             for folder in sorted(failed_runs):
                 print(f"SKIPPED ERROR: {folder}")
             parser.exit(1, f"Import finished with {len(failed_runs)} runs skipped due to errors.\n")
+        if metadata_errors:
+            parser.exit(1, f"Metadata generation failed for {metadata_errors} proteins.\n")
 
 
 if __name__ == "__main__":
