@@ -66,8 +66,8 @@ def simulation_folders(source, genes, project_filter):
 def stability_ranges(ensemble):
     stability = ensemble / "stability"
     ranges = set()
-    for replicate in sorted(stability.glob("md_rep*")):
-        if not replicate.is_dir() or not re.fullmatch(r"md_rep[1-9][0-9]*(?:_25)?", replicate.name):
+    for replicate in sorted(stability.glob("md*")):
+        if not replicate.is_dir() or not re.fullmatch(r"md(?:_rep[1-9][0-9]*)?(?:_25)?", replicate.name):
             continue
         for folder in sorted(replicate.iterdir()):
             if not folder.is_dir() or folder.name.startswith("."):
