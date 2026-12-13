@@ -51,6 +51,28 @@ class ConstructLayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("multiple source runs", result.stdout)
 
+    def test_import_reads_single_replicate_stability_ranges(self):
+        for curated_run in ("md", "md_25"):
+            with self.subTest(curated_run=curated_run), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                saturation = root / "saturation"
+                source = root / "raw"
+                destination = root / "destination"
+                stability = saturation / "WDR89/ensemble_mode/stability"
+                (stability / curated_run / "AFDB_4-351").mkdir(parents=True)
+                analysis = source / "elegant/wdr89/free/AF_4-351/replicate1/CHARMM36/md/Mol_An"
+                analysis.mkdir(parents=True)
+                (analysis.parent / "production.xtc").touch()
+                for name in QC_FILES:
+                    (analysis / name).write_text("0 1\n")
+                result = self.run_script(
+                    "import_ensemble_qc.py", destination, "--source", source,
+                    "--saturation", saturation, "--apply",
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                output = destination / "WDR89/AFDB_4-351/md_rep1/timeseries/rmsd_mainchain/rmsd.xvg"
+                self.assertEqual(output.read_text(), "0 1\n")
+
     def test_state_specific_ranges_and_waived_mismatches(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

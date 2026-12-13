@@ -116,7 +116,8 @@ python app/import_ensemble_qc.py --audit-constructs
 
 The audit lists proteins with multiple eligible raw constructs and checks ranges
 against curated `ensemble_mode` data. For `free`, it reads construct ranges
-from `stability/md_rep*` and `stability/md_rep*_25` folders. For `complex` and
+from `stability/md`, `stability/md_25`, `stability/md_repN`, and
+`stability/md_repN_25` folders. For `complex` and
 `*_complex`, it reconstructs consecutive residue ranges from the `residue`
 column in `local_interactions/*/acc_REL.csv`. A match to any range set in
 that module passes. A missing usable reference is reported separately from
