@@ -4,7 +4,9 @@
 
 import argparse
 from collections import defaultdict
+import csv
 import filecmp
+from itertools import groupby
 import os
 from pathlib import Path
 import re
@@ -61,9 +63,9 @@ def simulation_folders(source, genes, project_filter):
             yield from sorted(gene.glob("*/*/replicate*/*/md"))
 
 
-def curated_constructs(saturation, gene):
-    stability = saturation / gene / "ensemble_mode" / "stability"
-    constructs = set()
+def stability_ranges(ensemble):
+    stability = ensemble / "stability"
+    ranges = set()
     for replicate in sorted(stability.glob("md_rep*")):
         if not replicate.is_dir() or not re.fullmatch(r"md_rep[1-9][0-9]*(?:_25)?", replicate.name):
             continue
@@ -71,44 +73,107 @@ def curated_constructs(saturation, gene):
             if not folder.is_dir() or folder.name.startswith("."):
                 continue
             try:
-                constructs.add(normalize_construct(folder.name))
+                ranges.add(tuple(parse_construct(folder.name)[1]))
             except ValueError as error:
                 print(f"WARNING unable to read curated construct {folder}: {error}")
-    return constructs
+    return ranges
 
 
-def audit_constructs(runs, saturation):
-    observed = defaultdict(lambda: defaultdict(set))
-    for (gene, construct, _), folders in runs.items():
-        observed[gene][construct].update(folder.parent.parents[2] for folder in folders)
+def interaction_ranges(ensemble):
+    ranges = set()
+    for path in sorted((ensemble / "local_interactions").glob("*/acc_REL.csv")):
+        if path.parent.name.startswith("."):
+            continue
+        try:
+            with path.open(newline="") as stream:
+                residues = sorted({int(row["residue"]) for row in csv.DictReader(stream)})
+            if not residues or residues[0] < 1:
+                raise ValueError("expected positive residue numbers")
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(f"WARNING unable to read curated residue coverage {path}: {error}")
+            continue
+        intervals = []
+        for _, group in groupby(enumerate(residues), key=lambda item: item[1] - item[0]):
+            positions = [position for _, position in group]
+            intervals.append(f"{positions[0]}-{positions[-1]}")
+        ranges.add(tuple(intervals))
+    return ranges
 
+
+WAIVABLE_ISSUES = {"range_mismatch", "no_curated_range"}
+EXCEPTION_FIELDS = ("gene", "state", "construct", "issue", "reason")
+
+
+def read_exceptions(path):
+    if path is None:
+        return {}
+    exceptions = {}
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream, delimiter="\t")
+        if tuple(reader.fieldnames or ()) != EXCEPTION_FIELDS:
+            raise ValueError(f"{path}: expected tab-separated columns {', '.join(EXCEPTION_FIELDS)}")
+        for row in reader:
+            if None in row or not all(row[field] and row[field].strip() for field in EXCEPTION_FIELDS):
+                raise ValueError(f"{path}:{reader.line_num}: all five fields are required")
+            gene, state, construct, issue, reason = (row[field].strip() for field in EXCEPTION_FIELDS)
+            if issue not in WAIVABLE_ISSUES:
+                raise ValueError(f"{path}:{reader.line_num}: {issue!r} cannot be waived")
+            key = (gene.casefold(), state, normalize_construct(construct), issue)
+            if key in exceptions:
+                raise ValueError(f"{path}:{reader.line_num}: duplicate exception")
+            exceptions[key] = reason
+    return exceptions
+
+
+def audit_constructs(observed, saturation, exceptions):
+    by_protein = defaultdict(set)
+    for gene, _, construct in observed:
+        by_protein[gene].add(construct)
     print("\nProteins with multiple raw constructs")
-    multiple = 0
-    for gene, constructs in sorted(observed.items()):
+    for gene, constructs in sorted(by_protein.items()):
         if len(constructs) > 1:
             print(f"{gene}: {', '.join(sorted(constructs))}")
-            multiple += 1
-    print(f"{multiple} proteins with multiple raw constructs")
 
-    print("\nRaw constructs without an exact curated match")
-    findings = 0
-    for gene, constructs in sorted(observed.items()):
-        curated = curated_constructs(saturation, gene)
-        curated_ranges = {tuple(parse_construct(name)[1]) for name in curated}
-        for name, paths in sorted(constructs.items()):
-            if name in curated:
-                continue
-            if not curated:
-                status = "NO CURATED MD RANGE"
-            elif tuple(parse_construct(name)[1]) in curated_ranges:
-                status = "SAME RANGE, DIFFERENT SOURCE"
-            else:
-                status = "RANGE MISMATCH"
-            print(f"{status} {gene}: {name} | curated: {', '.join(sorted(curated)) or 'unavailable'}")
+    print("\nState-specific curated range checks")
+    cache = {}
+    used_exceptions = set()
+    errors = 0
+    for (gene, state, construct), paths in sorted(observed.items()):
+        ensemble = saturation / gene / "ensemble_mode"
+        if state == "free":
+            module, read_ranges = "stability", stability_ranges
+        elif state == "complex" or state.endswith("_complex"):
+            module, read_ranges = "local_interactions", interaction_ranges
+        else:
+            print(f"ERROR unsupported_state {gene} {state} {construct}: expected free, complex or *_complex")
             for path in sorted(paths):
                 print(f"  {path}")
-            findings += 1
-    print(f"{len(observed)} proteins scanned; {findings} raw constructs without an exact curated match")
+            errors += 1
+            continue
+        cache_key = (gene, module)
+        if cache_key not in cache:
+            cache[cache_key] = read_ranges(ensemble)
+        curated = cache[cache_key]
+        if tuple(parse_construct(construct)[1]) in curated:
+            continue
+        issue = "range_mismatch" if curated else "no_curated_range"
+        key = (gene.casefold(), state, construct, issue)
+        reference = "; ".join(", ".join(ranges) for ranges in sorted(curated)) or "unavailable"
+        if key in exceptions:
+            used_exceptions.add(key)
+            status = "WAIVED"
+        else:
+            status = "ERROR"
+            errors += 1
+        print(f"{status} {issue} {gene} {state} {construct} | {ensemble / module}: {reference}")
+        if key in exceptions:
+            print(f"  Reason: {exceptions[key]}")
+        for path in sorted(paths):
+            print(f"  {path}")
+    for gene, state, construct, issue in sorted(exceptions.keys() - used_exceptions):
+        print(f"WARNING unused exception: {gene} {state} {construct} {issue}")
+    print(f"{len(by_protein)} proteins scanned; {errors} construct errors; {len(used_exceptions)} waived")
+    return errors
 
 
 def main():
@@ -119,6 +184,7 @@ def main():
                         help="MAVISp data root used to select ensemble-mode entries")
     for field in ("project", "gene", "state", "construct", "force-field"):
         parser.add_argument(f"--{field}", help=f"Only import this {field.replace('-', ' ')}")
+    parser.add_argument("--exceptions", type=Path, help="TSV of reviewed construct exceptions")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="Copy files after checking all matching runs")
     mode.add_argument("--audit-constructs", action="store_true",
@@ -133,6 +199,7 @@ def main():
         parser.error(f"MAVISp data directory is unavailable: {args.saturation}")
     try:
         genes = ensemble_genes(args.saturation)
+        exceptions = read_exceptions(args.exceptions)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not genes:
@@ -144,7 +211,8 @@ def main():
         genes = {key: genes[key]}
     print(f"Scanning for {len(genes)} MAVISp ensemble-mode entries from {args.saturation}")
 
-    runs = {}
+    runs = defaultdict(list)
+    observed = defaultdict(set)
     skipped = variants = errors = 0
     for folder in simulation_folders(args.source, genes, args.project):
         if not folder.is_dir():
@@ -170,13 +238,15 @@ def main():
             print(f"ERROR {folder}: {error}")
             errors += 1
             continue
-        key = (genes[gene.casefold()], construct_id, f"md_rep{match[1]}")
-        runs.setdefault(key, []).append(folder / "Mol_An")
+        gene = genes[gene.casefold()]
+        key = (gene, construct_id, f"md_rep{match[1]}")
+        runs[key].append(folder / "Mol_An")
+        observed[(gene, state, construct_id)].add(folder.parents[2])
 
+    errors += audit_constructs(observed, args.saturation, exceptions)
     if args.audit_constructs:
-        audit_constructs(runs, args.saturation)
         if errors:
-            parser.exit(1, f"Audit incomplete: {errors} raw runs had invalid construct names.\n")
+            parser.exit(1, f"Audit found {errors} errors.\n")
         return
 
     if not runs and not errors:
@@ -195,33 +265,34 @@ def main():
             for folder in folders:
                 print(f"  {folder}")
             errors += 1
-            continue
-        folder, = folders
-        if not folder.is_dir():
-            print(f"ERROR missing Mol_An directory: {folder}")
-            errors += 1
-            continue
-        for filename, module in FILES.items():
-            source = folder / filename
-            alternate = folder / ALTERNATES[filename] if filename in ALTERNATES else None
-            if (not source.is_file() or source.stat().st_size == 0) and alternate is not None:
-                source = alternate
-            destination = target / module / filename
-            if not source.is_file() or source.stat().st_size == 0:
-                expected = f"{folder / filename} or {alternate}" if alternate else str(source)
-                print(f"ERROR missing or empty required XVG: {expected}")
+        for folder in folders:
+            if not folder.is_dir():
+                print(f"ERROR missing Mol_An directory: {folder}")
                 errors += 1
                 continue
-            if destination.exists() or destination.is_symlink():
-                if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
-                    unchanged += 1
+            for filename, module in FILES.items():
+                source = folder / filename
+                alternate = folder / ALTERNATES[filename] if filename in ALTERNATES else None
+                if (not source.is_file() or source.stat().st_size == 0) and alternate is not None:
+                    source = alternate
+                destination = target / module / filename
+                if not source.is_file() or source.stat().st_size == 0:
+                    expected = f"{folder / filename} or {alternate}" if alternate else str(source)
+                    print(f"ERROR missing or empty required XVG: {expected}")
+                    errors += 1
                     continue
-                print(f"ERROR destination already exists with different content: {destination}")
-                print(f"  Source: {source}")
-                errors += 1
-                continue
-            copies.append((source, destination))
-            print(f"{'PLAN' if args.apply else 'WOULD COPY'} {source} -> {destination}")
+                if destination.exists() or destination.is_symlink():
+                    if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
+                        unchanged += 1
+                        continue
+                    print(f"ERROR destination already exists with different content: {destination}")
+                    print(f"  Source: {source}")
+                    errors += 1
+                    continue
+                if len(folders) != 1:
+                    continue
+                copies.append((source, destination))
+                print(f"{'PLAN' if args.apply else 'WOULD COPY'} {source} -> {destination}")
 
     print(f"{len({gene for gene, _, _ in runs})} genes, {len(runs)} gene/construct/replicate groups "
           f"· {len(copies)} to copy · {unchanged} unchanged · {skipped} skipped without XTC · {variants} variant runs skipped · {errors} errors")
