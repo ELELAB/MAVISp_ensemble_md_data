@@ -155,6 +155,26 @@ source directories, and the command exits with status 1 if any run failed
 even when other runs were imported. Runs that share a destination are all
 skipped. A destination file with different content is left intact.
 
+### Generate metadata for imported runs
+
+With PyYAML installed, add `--generate-metadata` to an apply command:
+
+```bash
+python app/import_ensemble_qc.py /path/to/ensemble_data \
+  --apply --skip-errors --generate-metadata
+```
+
+The importer uses each protein's curated `ensemble_mode/metadata.yaml` and
+the successfully imported runs to write or extend the app's protein metadata.
+Both `CHARMM36` and `CHARMM36m` are written as `CHARMM36m`. Existing citations
+and download annotations are preserved. Missing Ensembl transcript IDs or
+simulation lengths without a unique curated value are reported and omitted.
+
+QC-only entries can be exported before their Zenodo records and download
+bundles are available. Add the real record ID and DOI under the simulation's
+`zenodo` key, and the ZIP filename under each published replicate's `bundle`
+key, when the files are ready.
+
 ## Validate and run the pilot
 
 From the repository root, using Python 3.12:
