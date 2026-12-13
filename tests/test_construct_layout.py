@@ -29,7 +29,8 @@ class ConstructLayoutTests(unittest.TestCase):
             saturation = root / "saturation"
             curated = root / "curated"
             source = root / "raw"
-            (saturation / "DLG4" / "ensemble_mode").mkdir(parents=True)
+            for construct in ("AFDB_312-394", "AFDB_400-500"):
+                (saturation / "DLG4/ensemble_mode/stability/md_rep1" / construct).mkdir(parents=True)
             for index, construct in enumerate(("AF_312-394", "AF_400-500")):
                 run = source / f"study/dlg4/free/{construct}/replicate1/CHARMM36/md"
                 analysis = run / "Mol_An"
@@ -49,6 +50,63 @@ class ConstructLayoutTests(unittest.TestCase):
             result = self.run_script("import_ensemble_qc.py", *args)
             self.assertEqual(result.returncode, 1)
             self.assertIn("multiple source runs", result.stdout)
+
+    def test_state_specific_ranges_and_waived_mismatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saturation = root / "saturation"
+            ensemble = saturation / "DLG4/ensemble_mode"
+            (ensemble / "stability/md_rep1/AFDB_312-394").mkdir(parents=True)
+            interaction = ensemble / "local_interactions/md_model1"
+            interaction.mkdir(parents=True)
+            (interaction / "acc_REL.csv").write_text(
+                "residue,acc_average,acc_std\n11,1,1\n10,1,1\n14,1,1\n15,1,1\n"
+            )
+            source = root / "raw"
+            destination = root / "destination"
+            for state, construct, replicate in (
+                ("free", "AF_311-394", 1),
+                ("free", "AF_312-394", 1),
+                ("complex", "AF3_10-11_14-15", 1),
+                ("partner_complex", "AF3_10-11_14-15", 2),
+                ("other_complex", "AF_311-394", 2),
+            ):
+                md = source / f"study/dlg4/{state}/{construct}/replicate{replicate}/CHARMM36/md"
+                analysis = md / "Mol_An"
+                analysis.mkdir(parents=True)
+                (md / "production.xtc").touch()
+                for name in QC_FILES:
+                    if state != "free" or construct != "AF_311-394" or name != "rmsd.xvg":
+                        (analysis / name).write_text("0 1\n")
+            args = (destination, "--source", source, "--saturation", saturation)
+            result = self.run_script("import_ensemble_qc.py", *args)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("ERROR range_mismatch DLG4 free AFDB_311-394", result.stdout)
+            self.assertIn("ERROR range_mismatch DLG4 other_complex AFDB_311-394", result.stdout)
+            self.assertIn("missing or empty required XVG", result.stdout)
+            self.assertNotIn("ERROR range_mismatch DLG4 complex", result.stdout)
+            self.assertNotIn("ERROR range_mismatch DLG4 partner_complex", result.stdout)
+            self.assertFalse(destination.exists())
+
+            exceptions = root / "exceptions.tsv"
+            exceptions.write_text(
+                "gene\tstate\tconstruct\tissue\treason\n"
+                "DLG4\tfree\tAFDB_311-394\trange_mismatch\tVerified source range\n"
+            )
+            args = (*args, "--exceptions", exceptions)
+            result = self.run_script("import_ensemble_qc.py", *args, "--apply")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("WAIVED range_mismatch DLG4 free AFDB_311-394", result.stdout)
+            self.assertIn("ERROR range_mismatch DLG4 other_complex AFDB_311-394", result.stdout)
+            self.assertIn("missing or empty required XVG", result.stdout)
+            self.assertFalse(destination.exists())
+
+            missing = source / "study/dlg4/free/AF_311-394/replicate1/CHARMM36/md/Mol_An/rmsd.xvg"
+            missing.write_text("0 1\n")
+            result = self.run_script("import_ensemble_qc.py", *args, "--state", "free", "--apply")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            imported = destination / "DLG4/AFDB_311-394/md_rep1/timeseries/rmsd_mainchain/rmsd.xvg"
+            self.assertEqual(imported.read_text(), "0 1\n")
 
     def test_export_scopes_assets_and_bundles_by_construct(self):
         with tempfile.TemporaryDirectory() as tmp:

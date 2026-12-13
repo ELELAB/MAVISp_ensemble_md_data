@@ -114,11 +114,31 @@ Use the read-only construct audit before importing a batch:
 python app/import_ensemble_qc.py --audit-constructs
 ```
 
-The audit lists proteins with multiple eligible raw constructs and compares
-their ranges with those in curated `ensemble_mode/stability/md_rep*`
-folders. It reports range mismatches, same-range source differences, and
-cases where no curated MD range is available. Use `--gene` or `--project`
-to narrow the report.
+The audit lists proteins with multiple eligible raw constructs and checks ranges
+against curated `ensemble_mode` data. For `free`, it reads construct ranges
+from `stability/md_rep*` and `stability/md_rep*_25` folders. For `complex` and
+`*_complex`, it reconstructs consecutive residue ranges from the `residue`
+column in `local_interactions/*/acc_REL.csv`. A match to any range set in
+that module passes. A missing usable reference is reported separately from
+a range mismatch.
+
+Run the regular import dry run to see both range and QC file errors. After
+reviewing a construct finding, record the exact protein, raw state, construct,
+issue and reason in a tab-separated file:
+
+```tsv
+gene	state	construct	issue	reason
+DLG4	free	AFDB_311-394	range_mismatch	Verified the simulation used residues 311–394
+```
+
+```bash
+python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data --exceptions exceptions.tsv
+python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data --exceptions exceptions.tsv --apply
+```
+
+Exceptions can waive `range_mismatch` and `no_curated_range`. Each waiver is
+printed with its reason. Unsupported states, missing or empty QC files,
+duplicate source runs and conflicting destination files still block copying.
 
 ## Validate and run the pilot
 
