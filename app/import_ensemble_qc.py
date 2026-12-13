@@ -3,6 +3,7 @@
 """Import Mol_An time series into the MAVISp ensemble data tree."""
 
 import argparse
+from collections import defaultdict
 import filecmp
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import re
 import shutil
 import tempfile
 
-from construct_names import normalize_construct
+from construct_names import normalize_construct, parse_construct
 
 DEFAULT_SOURCE = Path("/data/raw_data/computational_data/simulations_data")
 DEFAULT_SATURATION = DEFAULT_SOURCE.with_name("mavisp_data_saturation")
@@ -60,16 +61,71 @@ def simulation_folders(source, genes, project_filter):
             yield from sorted(gene.glob("*/*/replicate*/*/md"))
 
 
+def curated_constructs(saturation, gene):
+    stability = saturation / gene / "ensemble_mode" / "stability"
+    constructs = set()
+    for replicate in sorted(stability.glob("md_rep*")):
+        if not replicate.is_dir() or not re.fullmatch(r"md_rep[1-9][0-9]*(?:_25)?", replicate.name):
+            continue
+        for folder in sorted(replicate.iterdir()):
+            if not folder.is_dir() or folder.name.startswith("."):
+                continue
+            try:
+                constructs.add(normalize_construct(folder.name))
+            except ValueError as error:
+                print(f"WARNING unable to read curated construct {folder}: {error}")
+    return constructs
+
+
+def audit_constructs(runs, saturation):
+    observed = defaultdict(lambda: defaultdict(set))
+    for (gene, construct, _), folders in runs.items():
+        observed[gene][construct].update(folder.parent.parents[2] for folder in folders)
+
+    print("\nProteins with multiple raw constructs")
+    multiple = 0
+    for gene, constructs in sorted(observed.items()):
+        if len(constructs) > 1:
+            print(f"{gene}: {', '.join(sorted(constructs))}")
+            multiple += 1
+    print(f"{multiple} proteins with multiple raw constructs")
+
+    print("\nRaw constructs without an exact curated match")
+    findings = 0
+    for gene, constructs in sorted(observed.items()):
+        curated = curated_constructs(saturation, gene)
+        curated_ranges = {tuple(parse_construct(name)[1]) for name in curated}
+        for name, paths in sorted(constructs.items()):
+            if name in curated:
+                continue
+            if not curated:
+                status = "NO CURATED MD RANGE"
+            elif tuple(parse_construct(name)[1]) in curated_ranges:
+                status = "SAME RANGE, DIFFERENT SOURCE"
+            else:
+                status = "RANGE MISMATCH"
+            print(f"{status} {gene}: {name} | curated: {', '.join(sorted(curated)) or 'unavailable'}")
+            for path in sorted(paths):
+                print(f"  {path}")
+            findings += 1
+    print(f"{len(observed)} proteins scanned; {findings} raw constructs without an exact curated match")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination", type=Path, help="Root of mavisp_ensemble_md_data")
+    parser.add_argument("destination", nargs="?", type=Path, help="Root of mavisp_ensemble_md_data")
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--saturation", type=Path, default=DEFAULT_SATURATION,
                         help="MAVISp data root used to select ensemble-mode entries")
     for field in ("project", "gene", "state", "construct", "force-field"):
         parser.add_argument(f"--{field}", help=f"Only import this {field.replace('-', ' ')}")
-    parser.add_argument("--apply", action="store_true", help="Copy files after checking all matching runs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="Copy files after checking all matching runs")
+    mode.add_argument("--audit-constructs", action="store_true",
+                      help="Report raw and curated MD construct differences without copying files")
     args = parser.parse_args()
+    if args.destination is None and not args.audit_constructs:
+        parser.error("destination is required for importing")
     if not args.source.is_dir():
         parser.error(f"Source directory is unavailable: {args.source}")
 
@@ -116,6 +172,12 @@ def main():
             continue
         key = (genes[gene.casefold()], construct_id, f"md_rep{match[1]}")
         runs.setdefault(key, []).append(folder / "Mol_An")
+
+    if args.audit_constructs:
+        audit_constructs(runs, args.saturation)
+        if errors:
+            parser.exit(1, f"Audit incomplete: {errors} raw runs had invalid construct names.\n")
+        return
 
     if not runs and not errors:
         if skipped or variants:

@@ -47,6 +47,49 @@ exported if it declares exactly one construct. Move those replicate folders
 under the declared construct ID before adding a second construct. Each
 replicate can start with QC files and gain other analyses over time.
 
+### Example metadata for two constructs
+
+Keep shared annotations in `DLG4/metadata.yaml` and declare the starting
+structure source and residue ranges in each simulation entry. The AF3
+construct below is illustrative.
+
+```yaml
+uniprot_ac: P78352
+refseq_id: NP_001308004
+ensembl_transcript_id: ENST00000399506
+curators:
+  Eirini Giannakopoulou:
+    affiliation:
+      - DTU, Denmark
+      - DCI, Denmark
+reference: in_preparation
+
+simulations:
+  - id: afdb_charmm36m
+    construct_id: AFDB_312-394
+    structure_source: AFDB
+    construct_ranges:
+      - "312-394"
+    simulation_force_field: CHARMM36m
+    simulation_length: 1000
+    replicates:
+      - id: md_rep1
+      - id: md_rep2
+
+  - id: af3_charmm36m
+    construct_id: AF3_430-515
+    structure_source: AF3
+    construct_ranges:
+      - "430-515"
+    simulation_force_field: CHARMM36m
+    simulation_length: 1000
+    replicates:
+      - id: md_rep1
+```
+
+The two `md_rep1` folders are `DLG4/AFDB_312-394/md_rep1/` and
+`DLG4/AF3_430-515/md_rep1/`.
+
 ## Import quality-control files
 
 On the data server, run the importer from the repository root:
@@ -64,6 +107,18 @@ construct against the curated metadata before publishing. It skips variant
 constructs and run folders without XTC files. If two eligible source runs
 target the same protein, construct, and replicate, the importer reports
 both paths and stops before copying.
+
+Use the read-only construct audit before importing a batch:
+
+```bash
+python app/import_ensemble_qc.py --audit-constructs
+```
+
+The audit lists proteins with multiple eligible raw constructs and compares
+their ranges with those in curated `ensemble_mode/stability/md_rep*`
+folders. It reports range mismatches, same-range source differences, and
+cases where no curated MD range is available. Use `--gene` or `--project`
+to narrow the report.
 
 ## Validate and run the pilot
 
