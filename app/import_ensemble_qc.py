@@ -137,7 +137,7 @@ def audit_constructs(observed, saturation, exceptions):
     print("\nState-specific curated range checks")
     cache = {}
     used_exceptions = set()
-    errors = 0
+    blocked = set()
     for (gene, state, construct), paths in sorted(observed.items()):
         ensemble = saturation / gene / "ensemble_mode"
         if state == "free":
@@ -148,7 +148,7 @@ def audit_constructs(observed, saturation, exceptions):
             print(f"ERROR unsupported_state {gene} {state} {construct}: expected free, complex or *_complex")
             for path in sorted(paths):
                 print(f"  {path}")
-            errors += 1
+            blocked.add((gene, state, construct))
             continue
         cache_key = (gene, module)
         if cache_key not in cache:
@@ -164,7 +164,7 @@ def audit_constructs(observed, saturation, exceptions):
             status = "WAIVED"
         else:
             status = "ERROR"
-            errors += 1
+            blocked.add((gene, state, construct))
         print(f"{status} {issue} {gene} {state} {construct} | {ensemble / module}: {reference}")
         if key in exceptions:
             print(f"  Reason: {exceptions[key]}")
@@ -172,8 +172,8 @@ def audit_constructs(observed, saturation, exceptions):
             print(f"  {path}")
     for gene, state, construct, issue in sorted(exceptions.keys() - used_exceptions):
         print(f"WARNING unused exception: {gene} {state} {construct} {issue}")
-    print(f"{len(by_protein)} proteins scanned; {errors} construct errors; {len(used_exceptions)} waived")
-    return errors
+    print(f"{len(by_protein)} proteins scanned; {len(blocked)} construct errors; {len(used_exceptions)} waived")
+    return blocked
 
 
 def main():
@@ -189,7 +189,11 @@ def main():
     mode.add_argument("--apply", action="store_true", help="Copy files after checking all matching runs")
     mode.add_argument("--audit-constructs", action="store_true",
                       help="Report raw and curated MD construct differences without copying files")
+    parser.add_argument("--skip-errors", action="store_true",
+                        help="With --apply, copy only runs that pass all checks")
     args = parser.parse_args()
+    if args.skip_errors and not args.apply:
+        parser.error("--skip-errors requires --apply")
     if args.destination is None and not args.audit_constructs:
         parser.error("destination is required for importing")
     if not args.source.is_dir():
@@ -212,6 +216,7 @@ def main():
     print(f"Scanning for {len(genes)} MAVISp ensemble-mode entries from {args.saturation}")
 
     runs = defaultdict(list)
+    failed_runs = []
     observed = defaultdict(set)
     skipped = variants = errors = 0
     for folder in simulation_folders(args.source, genes, args.project):
@@ -236,14 +241,16 @@ def main():
             construct_id = normalize_construct(construct)
         except ValueError as error:
             print(f"ERROR {folder}: {error}")
+            failed_runs.append(folder)
             errors += 1
             continue
         gene = genes[gene.casefold()]
         key = (gene, construct_id, f"md_rep{match[1]}")
-        runs[key].append(folder / "Mol_An")
+        runs[key].append((state, folder / "Mol_An"))
         observed[(gene, state, construct_id)].add(folder.parents[2])
 
-    errors += audit_constructs(observed, args.saturation, exceptions)
+    blocked = audit_constructs(observed, args.saturation, exceptions)
+    errors += len(blocked)
     if args.audit_constructs:
         if errors:
             parser.exit(1, f"Audit found {errors} errors.\n")
@@ -256,16 +263,19 @@ def main():
             return
         parser.exit(1, "No matching md directories found.\n")
 
-    copies = []
+    plans = []
     unchanged = 0
     for (gene, construct, replicate), folders in sorted(runs.items()):
         target = args.destination / gene / construct / replicate / "timeseries"
+        run_errors = errors
+        copies = []
+        run_unchanged = 0
         if len(folders) != 1:
             print(f"ERROR {target}: multiple source runs")
-            for folder in folders:
+            for _, folder in folders:
                 print(f"  {folder}")
             errors += 1
-        for folder in folders:
+        for _, folder in folders:
             if not folder.is_dir():
                 print(f"ERROR missing Mol_An directory: {folder}")
                 errors += 1
@@ -283,28 +293,55 @@ def main():
                     continue
                 if destination.exists() or destination.is_symlink():
                     if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
-                        unchanged += 1
+                        run_unchanged += 1
                         continue
                     print(f"ERROR destination already exists with different content: {destination}")
                     print(f"  Source: {source}")
                     errors += 1
                     continue
-                if len(folders) != 1:
-                    continue
                 copies.append((source, destination))
-                print(f"{'PLAN' if args.apply else 'WOULD COPY'} {source} -> {destination}")
+        if errors != run_errors or any((gene, state, construct) in blocked for state, _ in folders):
+            failed_runs.extend(folder.parent for _, folder in folders)
+            continue
+        _, folder = folders[0]
+        unchanged += run_unchanged
+        plans.append((folder.parent, copies))
+        for source, destination in copies:
+            print(f"{'PLAN' if args.apply else 'WOULD COPY'} {source} -> {destination}")
 
+    to_copy = sum(len(copies) for _, copies in plans)
     print(f"{len({gene for gene, _, _ in runs})} genes, {len(runs)} gene/construct/replicate groups "
-          f"· {len(copies)} to copy · {unchanged} unchanged · {skipped} skipped without XTC · {variants} variant runs skipped · {errors} errors")
-    if errors:
+          f"· {to_copy} to copy · {unchanged} unchanged · {skipped} skipped without XTC · "
+          f"{variants} variant runs skipped · {errors} errors")
+    if errors and not args.skip_errors:
         parser.exit(1, "Import blocked before copying. Resolve the errors and rerun.\n")
     if args.apply:
-        for source, destination in copies:
+        copied = 0
+        completed = 0
+        for folder, copies in plans:
+            published = []
             try:
-                copy_new(source, destination)
+                for source, destination in copies:
+                    copy_new(source, destination)
+                    published.append(destination)
             except OSError as error:
-                parser.exit(1, f"Could not copy {source} to {destination}: {error}\n")
-        print(f"Copied {len(copies)} files.")
+                print(f"ERROR could not copy {source} to {destination}: {error}")
+                for path in reversed(published):
+                    try:
+                        path.unlink()
+                    except OSError as cleanup_error:
+                        print(f"ERROR could not remove incomplete run file {path}: {cleanup_error}")
+                failed_runs.append(folder)
+                if not args.skip_errors:
+                    parser.exit(1, "Import stopped after a copy error.\n")
+                continue
+            copied += len(published)
+            completed += 1
+        print(f"Copied {copied} files across {completed} eligible runs (including unchanged runs).")
+        if failed_runs:
+            for folder in sorted(failed_runs):
+                print(f"SKIPPED ERROR: {folder}")
+            parser.exit(1, f"Import finished with {len(failed_runs)} runs skipped due to errors.\n")
 
 
 if __name__ == "__main__":
