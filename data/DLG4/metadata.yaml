@@ -10,6 +10,7 @@ reference: in_preparation
 ensemble_files: https://doi.org/10.5281/zenodo.25133431
 simulations:
   - id: charmm36m
+    construct_id: AFDB_312-394
     structure_source: AFDB
     construct_ranges:
       - "312-394"

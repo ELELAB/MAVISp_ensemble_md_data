@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from construct_names import normalize_construct, parse_construct, structure_family
+
 MODULES = {
     "rmsd_mainchain": ("timeseries", "Main-chain RMSD"),
     "rg_ca": ("timeseries", "Cα radius of gyration"),
@@ -485,20 +487,20 @@ class Audit:
     def __init__(self):
         self.rows = []
 
-    def add(self, status, protein, replicate, module, path, message=""):
+    def add(self, status, protein, replicate, module, path, message="", *, construct=None):
         self.rows.append(dict(status=status, protein=protein, replicate=replicate,
-                              module=module, path=str(path), message=message))
+                              module=module, path=str(path), message=message, construct=construct))
 
-    def check(self, protein, replicate, module, path, parse, *, available=True):
+    def check(self, protein, replicate, module, path, parse, *, available=True, construct=None):
         if not available:
-            self.add("NOT_AVAILABLE", protein, replicate, module, path, "Optional input absent")
+            self.add("NOT_AVAILABLE", protein, replicate, module, path, "Optional input absent", construct=construct)
             return None
         try:
             result = parse()
         except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError, np.linalg.LinAlgError) as error:
-            self.add("ERROR", protein, replicate, module, path, str(error))
+            self.add("ERROR", protein, replicate, module, path, str(error), construct=construct)
             return None
-        self.add("OK", protein, replicate, module, path)
+        self.add("OK", protein, replicate, module, path, construct=construct)
         return result
 
     @property
@@ -507,7 +509,7 @@ class Audit:
 
     def report(self, path=None):
         for row in self.rows:
-            context = "/".join(filter(None, (row["protein"], row["replicate"], row["module"])))
+            context = "/".join(filter(None, (row["protein"], row["construct"], row["replicate"], row["module"])))
             detail = f" — {row['path']}: {row['message']}" if row["message"] else ""
             print(f"{row['status']:<13} {context}{detail}")
         counts = {status: sum(row["status"] == status for row in self.rows)
@@ -527,26 +529,60 @@ def validate_entry_metadata(protein):
     if "reference" in metadata and (not isinstance(metadata["reference"], str)
                                     or not metadata["reference"].strip()):
         raise ValueError("reference must be a nonempty string when supplied")
-    simulation, = metadata["simulations"]
-    # Accept earlier pilot metadata when exporting existing server data.
-    for field, legacy in (("simulation_force_field", "force_field"),
-                          ("simulation_length", "reported_length_ns")):
-        if field not in simulation and legacy in simulation:
-            simulation[field] = simulation[legacy]
     if "ensemble_files" in metadata:
         value = metadata["ensemble_files"]
         url = urlparse(value) if isinstance(value, str) else None
         if url is None or url.scheme not in {"https", "http"} or not url.netloc:
             raise ValueError("ensemble_files must be an HTTP(S) URL")
+    simulations = metadata["simulations"]
+    if not isinstance(simulations, list) or not simulations:
+        raise ValueError("declare at least one construct under simulations")
+    construct_ids = set()
+    for simulation in simulations:
+        validate_simulation_metadata(simulation)
+        construct_id = simulation["construct_id"]
+        if construct_id in construct_ids:
+            raise ValueError(f"duplicate construct ID {construct_id!r}")
+        construct_ids.add(construct_id)
+    legacy = any(path.is_dir() for path in protein.glob("md_rep*"))
+    if legacy and (len(simulations) != 1 or (protein / simulations[0]["construct_id"]).exists()):
+        raise ValueError("move flat replicate folders into their declared construct before exporting")
+    for path in protein.iterdir():
+        if not path.is_dir() or path.name.startswith(".") or path.name.startswith("md_rep"):
+            continue
+        if path.name not in construct_ids:
+            raise ValueError(f"undeclared construct folder: {path.name}")
+    for simulation in simulations:
+        directory = protein if legacy else protein / simulation["construct_id"]
+        declared = {run["id"] for run in simulation["replicates"]}
+        undeclared = {path.name for path in directory.glob("md_rep*") if path.is_dir()} - declared
+        if undeclared:
+            raise ValueError(f"{simulation['construct_id']}: undeclared replicate folders: "
+                             + ", ".join(sorted(undeclared)))
+    return metadata, simulations, legacy
+
+
+def validate_simulation_metadata(simulation):
+    # Accept earlier pilot metadata when exporting existing server data.
+    for field, legacy in (("simulation_force_field", "force_field"),
+                          ("simulation_length", "reported_length_ns")):
+        if field not in simulation and legacy in simulation:
+            simulation[field] = simulation[legacy]
     for key in ("structure_source", "simulation_force_field"):
         if not isinstance(simulation[key], str) or not simulation[key].strip():
             raise ValueError(f"{key} must be a nonempty string")
     if not isinstance(simulation["construct_ranges"], list) or not simulation["construct_ranges"]:
         raise ValueError("construct_ranges must contain at least one interval")
-    for interval in simulation["construct_ranges"]:
-        match = re.fullmatch(r"([1-9][0-9]*)-([1-9][0-9]*)", interval)
-        if not match or int(match[1]) > int(match[2]):
-            raise ValueError(f"invalid construct interval {interval!r}")
+    ranges = simulation["construct_ranges"]
+    source = simulation["structure_source"]
+    candidate = simulation.get("construct_id") or "_".join([source, *ranges])
+    normalized = normalize_construct(candidate)
+    if "construct_id" in simulation and candidate != normalized:
+        raise ValueError(f"construct_id must use the canonical name {normalized!r}")
+    construct_source, construct_ranges = parse_construct(normalized)
+    if structure_family(construct_source) != structure_family(source) or construct_ranges != ranges:
+        raise ValueError(f"{normalized}: construct_id must match structure_source and construct_ranges")
+    simulation["construct_id"] = normalized
     length = simulation["simulation_length"]
     if isinstance(length, bool) or not isinstance(length, (int, float)) or not np.isfinite(length) or length <= 0:
         raise ValueError("simulation_length must be positive and finite")
@@ -569,10 +605,6 @@ def validate_entry_metadata(protein):
         bundle = run["bundle"]
         if not isinstance(bundle, str) or not bundle.endswith(".zip") or Path(bundle).name != bundle:
             raise ValueError(f"{replicate}: expected a Zenodo ZIP filename")
-    undeclared = {path.name for path in protein.glob("md_rep*") if path.is_dir()} - ids
-    if undeclared:
-        raise ValueError(f"undeclared replicate folders: {', '.join(sorted(undeclared))}")
-    return metadata, simulation
 
 
 def build_entry(protein, release, tables, window_ns, audit):
@@ -580,8 +612,7 @@ def build_entry(protein, release, tables, window_ns, audit):
                             lambda: validate_entry_metadata(protein))
     if validated is None:
         return None
-    metadata, simulation = validated
-    zenodo = simulation["zenodo"]
+    metadata, simulations, legacy = validated
     entry = {
         "id": protein.name,
         "accession": metadata["uniprot_ac"],
@@ -589,36 +620,53 @@ def build_entry(protein, release, tables, window_ns, audit):
         "ensembl_transcript_id": metadata["ensembl_transcript_id"],
         "curators": metadata["curators"],
         "reference": metadata.get("reference"),
+        "constructs": [],
+    }
+    for simulation in simulations:
+        entry["constructs"].append(build_construct(
+            protein, metadata, simulation, legacy, release, tables, window_ns, audit,
+        ))
+    return entry
+
+
+def build_construct(protein, metadata, simulation, legacy, release, tables, window_ns, audit):
+    construct_id = simulation["construct_id"]
+    construct_path = protein if legacy else protein / construct_id
+    zenodo = simulation["zenodo"]
+    entry = {
+        "id": construct_id,
         "structure_source": simulation["structure_source"],
         "construct": ", ".join(simulation["construct_ranges"]),
         "simulation_force_field": simulation["simulation_force_field"],
         "simulation_length": simulation["simulation_length"],
-        "ensemble_files": metadata.get("ensemble_files") or f"https://doi.org/{zenodo['doi']}",
+        "ensemble_files": simulation.get("ensemble_files") or metadata.get("ensemble_files")
+                          or f"https://doi.org/{zenodo['doi']}",
         "dataset_doi": zenodo["doi"],
         "replicates": [],
     }
     for run in simulation["replicates"]:
         replicate = run["id"]
-        run_path = protein / replicate
+        run_path = construct_path / replicate
 
         def check(module, path, parse, *, available=None):
             return audit.check(protein.name, replicate, module, path, parse,
-                               available=path.exists() if available is None else available)
+                               available=path.exists() if available is None else available,
+                               construct=construct_id)
 
         if not run_path.is_dir():
             audit.add("WARNING", protein.name, replicate, "replicate", run_path,
-                      "Declared replicate has a download bundle but no local analysis folder")
+                      "Declared replicate has a download bundle but no local analysis folder", construct=construct_id)
         bundle = run["bundle"]
         asset = {
             "name": bundle,
             "url": f"https://zenodo.org/api/records/{quote(str(zenodo['record_id']), safe='')}"
                    f"/files/{quote(bundle, safe='')}/content",
         }
-        folder = Path(protein.name) / replicate
+        folder = Path(protein.name) / construct_id / replicate
         rmsf = None
         quality_control = []
         for module, (category, title) in MODULES.items():
-            directory = protein / replicate / category / module
+            directory = run_path / category / module
             sources = sorted(directory.glob("*.xvg"), key=lambda path: (
                 int(match[1]) if (match := re.fullmatch(r"rmsf(\d+)", path.stem)) else 0,
                 path.name,
@@ -640,7 +688,7 @@ def build_entry(protein, release, tables, window_ns, audit):
                 if module == "mindist" and analysis["minimum_observed_nm"] <= analysis["cutoff_nm"]:
                     audit.add("WARNING", protein.name, replicate, module, sources[0],
                               f"minimum observed distance {analysis['minimum_observed_nm']:g} nm "
-                              f"is at or below the {analysis['cutoff_nm']:g} nm cutoff")
+                              f"is at or below the {analysis['cutoff_nm']:g} nm cutoff", construct=construct_id)
         ensemble_analyses = []
         frames = run_path / "pdbs/frames"
         movie = check("stability_frames", frames, lambda: stability_movie(frames, folder, release, tables),
@@ -652,7 +700,7 @@ def build_entry(protein, release, tables, window_ns, audit):
                 raise ValueError("requires a valid 0 ns model in pdbs/frames")
             return parse()
 
-        confidence = run_path / "per_residue/alphafold" / f"{entry['accession']}.csv"
+        confidence = run_path / "per_residue/alphafold" / f"{metadata['uniprot_ac']}.csv"
         initial_confidence = check("alphafold", confidence, lambda: with_initial(
             lambda: initial_structure_confidence(confidence, movie, folder, release, tables),
         ))
@@ -661,7 +709,7 @@ def build_entry(protein, release, tables, window_ns, audit):
             if initial_confidence["matched_residues"] != initial_confidence["structure_residues"]:
                 audit.add("WARNING", protein.name, replicate, "alphafold", confidence,
                           f"{initial_confidence['matched_residues']} of "
-                          f"{initial_confidence['structure_residues']} structure residues matched")
+                          f"{initial_confidence['structure_residues']} structure residues matched", construct=construct_id)
 
         sasa = run_path / "per_residue/sasa/acc_REL.csv"
         accessibility = check("sasa", sasa, lambda: sasa_profile(sasa, folder, release, tables))
@@ -673,7 +721,7 @@ def build_entry(protein, release, tables, window_ns, audit):
             ("timeseries", "clust_id.xvg", "cluster_id", "Cluster assignment over time"),
             ("summaries", "clust_size.xvg", "cluster_size", "Cluster sizes"),
         ):
-            source = protein / replicate / category / "clustering" / filename
+            source = run_path / category / "clustering" / filename
             analysis = check(module, source,
                              lambda: analysis_for(folder, release, module, title, source, tables))
             if analysis:
@@ -686,7 +734,7 @@ def build_entry(protein, release, tables, window_ns, audit):
                     if count is not None and count != sampled_count:
                         audit.add("WARNING", protein.name, replicate, module, source,
                                   f"metadata declares {count} sampled frames, found {sampled_count} "
-                                  "after excluding the 0 ns starting structure if present")
+                                  "after excluding the 0 ns starting structure if present", construct=construct_id)
         if len(cluster_sources) == 2:
             check("clustering_consistency", cluster_sources["cluster_size"],
                   lambda: validate_cluster_counts(cluster_sources))
