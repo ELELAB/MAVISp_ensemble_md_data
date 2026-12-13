@@ -130,6 +130,63 @@ class ConstructLayoutTests(unittest.TestCase):
             imported = destination / "DLG4/AFDB_311-394/md_rep1/timeseries/rmsd_mainchain/rmsd.xvg"
             self.assertEqual(imported.read_text(), "0 1\n")
 
+    def test_partial_apply_imports_only_complete_passing_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saturation = root / "saturation"
+            source = root / "raw"
+            destination = root / "destination"
+            (saturation / "DLG4/ensemble_mode/stability/md/AFDB_312-394").mkdir(parents=True)
+            selected = (
+                ("AF_312-394", 1, "study"),
+                ("AF_312-394", 2, "study"),
+                ("AF_311-394", 3, "study"),
+                ("AF_312-394", 4, "study"),
+                ("AF_312-394", 4, "duplicate"),
+                ("AF_312-394", 5, "study"),
+                ("AF_311-394", 6, "study"),
+            )
+            for construct, replicate, project in selected:
+                analysis = source / f"{project}/dlg4/free/{construct}/replicate{replicate}/CHARMM36/md/Mol_An"
+                analysis.mkdir(parents=True)
+                (analysis.parent / "production.xtc").touch()
+                for name in QC_FILES:
+                    if (replicate, name) != (2, "rmsd.xvg"):
+                        (analysis / name).write_text("0 1\n")
+
+            conflict = destination / "DLG4/AFDB_312-394/md_rep5/timeseries/rmsd_mainchain/rmsd.xvg"
+            conflict.parent.mkdir(parents=True)
+            conflict.write_text("0 99\n")
+            args = (destination, "--source", source, "--saturation", saturation)
+            default = self.run_script("import_ensemble_qc.py", *args, "--apply")
+            self.assertEqual(default.returncode, 1)
+            self.assertEqual(set(destination.rglob("*.xvg")), {conflict})
+
+            result = self.run_script("import_ensemble_qc.py", *args, "--apply", "--skip-errors")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout.count("SKIPPED ERROR:"), 6)
+            self.assertIn("missing or empty required XVG", result.stdout)
+            self.assertIn("ERROR range_mismatch", result.stdout)
+            self.assertIn("multiple source runs", result.stdout)
+            self.assertIn("destination already exists with different content", result.stdout)
+            imported = set((destination / "DLG4/AFDB_312-394/md_rep1").rglob("*.xvg"))
+            self.assertEqual({path.name for path in imported}, set(QC_FILES))
+            self.assertEqual(set(destination.rglob("*.xvg")), imported | {conflict})
+            self.assertEqual(conflict.read_text(), "0 99\n")
+
+            exceptions = root / "exceptions.tsv"
+            exceptions.write_text(
+                "gene\tstate\tconstruct\tissue\treason\n"
+                "DLG4\tfree\tAFDB_311-394\trange_mismatch\tVerified source range\n"
+            )
+            rerun = self.run_script(
+                "import_ensemble_qc.py", *args, "--apply", "--skip-errors", "--exceptions", exceptions,
+            )
+            self.assertEqual(rerun.returncode, 1)
+            self.assertIn("WAIVED range_mismatch", rerun.stdout)
+            self.assertEqual(rerun.stdout.count("SKIPPED ERROR:"), 4)
+            self.assertEqual(len(list(destination.rglob("*.xvg"))), 10)
+
     def test_export_scopes_assets_and_bundles_by_construct(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

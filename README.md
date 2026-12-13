@@ -139,7 +139,21 @@ python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data --exceptions e
 
 Exceptions can waive `range_mismatch` and `no_curated_range`. Each waiver is
 printed with its reason. Unsupported states, missing or empty QC files,
-duplicate source runs and conflicting destination files still block copying.
+duplicate source runs and conflicting destination files still block the affected runs.
+
+By default, `--apply` copies nothing if any run fails a check. To apply only
+the passing runs in a batch:
+
+```bash
+python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data \
+  --apply --skip-errors > import_apply.log 2>&1
+```
+
+Include the same source, saturation, filter, and exception options you used
+for the dry run. Runs with errors are listed as `SKIPPED ERROR` with their
+source directories, and the command exits with status 1 if any run failed
+even when other runs were imported. Runs that share a destination are all
+skipped. A destination file with different content is left intact.
 
 ## Validate and run the pilot
 
