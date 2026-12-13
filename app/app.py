@@ -840,10 +840,17 @@ def main():
 
     with st.sidebar:
         st.header("Browse simulations")
-        entry = st.selectbox("Protein entry", entries, format_func=lambda item: item["id"])
+        protein = st.selectbox("Protein entry", entries, format_func=lambda item: item["id"])
+        entry = protein
+        construct_id = ""
+        if constructs := protein.get("constructs"):
+            construct = st.selectbox("Construct", constructs, format_func=lambda item: item["id"],
+                                     key=f"construct_{protein['id']}")
+            construct_id = construct["id"]
+            entry = {**protein, **construct, "id": protein["id"]}
         replicate = st.selectbox(
             "Replicate", entry["replicates"], format_func=lambda item: item["id"],
-            key=f"replicate_{entry['id']}",
+            key=f"replicate_{entry['id']}_{construct_id}",
         )
         module = st.radio("Module", MODULES)
         if entry.get("mavisp_url"):
@@ -852,7 +859,7 @@ def main():
     show_sidebar_affiliations()
 
     st.title(entry["id"])
-    st.caption(f"MAVISp ensemble data  ·  {replicate['id']}")
+    st.caption(" · ".join(filter(None, ("MAVISp ensemble data", construct_id, replicate["id"]))))
     simulation_length = entry.get("simulation_length", entry.get("reported_length_ns"))
     metrics = st.columns(4)
     for column, (label, value) in zip(metrics, (

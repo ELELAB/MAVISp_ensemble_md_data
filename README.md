@@ -14,23 +14,56 @@ The Streamlit app displays a protein overview and has three sections for explori
 
 ## Data layout
 
-Each protein has a `metadata.yaml` with its identifiers, curators, study reference, simulation details, and an `ensemble_files` repository URL. Each simulation uses the MAVISp fields
-`simulation_force_field` and `simulation_length` (in ns). The separate `zenodo`
-mapping identifies the record used to build direct bundle links. Each replicate has its own directory. When clustering metadata is available, the replicate’s `metadata.yaml` records the method, RMSD selection and cutoff, mean pairwise RMSD, and sampled frame count.
+Each protein has a `metadata.yaml` with identifiers, curators, and study
+reference. Add one item under `simulations` for each construct. Each item
+declares `construct_id`, `structure_source`, `construct_ranges`,
+`simulation_force_field`, `simulation_length` (ns), and the Zenodo record and
+replicate bundles for that construct. The optional `ensemble_files` URL can
+link to a repository at the protein or construct level.
 
 ```text
 data/
 └── DLG4/
     ├── metadata.yaml
-    └── md_rep1/
-        ├── metadata.yaml
-        ├── timeseries/
-        ├── per_residue/
-        ├── summaries/
-        └── pdbs/
+    └── AFDB_312-394/
+        ├── md_rep1/
+        │   ├── metadata.yaml
+        │   ├── timeseries/
+        │   ├── per_residue/
+        │   ├── summaries/
+        │   └── pdbs/
+        ├── md_rep2/
+        └── md_rep3/
 ```
 
-A replicate can be added with quality-control data first. Other analyses can be added as they become available.
+Construct IDs combine a MAVISp structure source and residue ranges, for
+example `AFDB_312-394` or `Mod_6-204_856-1038`. The ID must match the
+source and ranges declared in the metadata. Replicate names are scoped to a
+construct, so different constructs can each have an `md_rep1`. The
+Streamlit browser selects the protein, then the construct, then the replicate.
+
+An existing flat protein folder (for example `DLG4/md_rep1/`) can still be
+exported if it declares exactly one construct. Move those replicate folders
+under the declared construct ID before adding a second construct. Each
+replicate can start with QC files and gain other analyses over time.
+
+## Import quality-control files
+
+On the data server, run the importer from the repository root:
+
+```bash
+python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data --gene DLG4
+python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data --gene DLG4 --apply
+```
+
+The importer scans the simulation storage for MAVISp ensemble-mode entries
+and previews changes by default. It writes the three QC XVGs beneath
+`GENENAME/<construct>/md_repN/timeseries/`. Legacy `AF` prefixes become
+`AFDB`. The importer preserves the source residue ranges, so check the
+construct against the curated metadata before publishing. It skips variant
+constructs and run folders without XTC files. If two eligible source runs
+target the same protein, construct, and replicate, the importer reports
+both paths and stops before copying.
 
 ## Validate and run the pilot
 
