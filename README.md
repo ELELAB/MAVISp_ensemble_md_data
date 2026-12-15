@@ -117,7 +117,7 @@ python app/import_ensemble_qc.py --audit-constructs
 ```
 
 The audit lists proteins with multiple eligible raw constructs and checks ranges
-against curated `ensemble_mode` data. For `free`, it reads construct ranges
+against curated `ensemble_mode` data. For `free` and cofactor states, it reads construct ranges
 from `stability/md`, `stability/md_25`, `stability/md_repN`, and
 `stability/md_repN_25` folders. If these provide no usable range, the
 importer infers coverage from the `residue` column in
@@ -127,6 +127,18 @@ reference. For `complex` and
 column in `local_interactions/*/acc_REL.csv`. A match to any range set in
 that module passes. A missing usable reference is reported separately from
 a range mismatch.
+
+Cofactor states accept one or more underscore-separated codes in any order and
+case, with repetitions and an optional `_bound` suffix (for example `MG_ATP`,
+`mg_atp`, `mG_AtP`, `atp_mg_bound`, or `zn_zn_bound`). Supported codes are
+`ADP`, `ATP`, `GDP`, `GTP`, `NADH`, `NAD+`, `FADH`, `FAD+`, `ZN`, `MG`,
+`CA`, `MN`, `FE2`, and `FE3`, plus the `nad` and `fad` aliases used by
+MAVISp_automatization. Unlike that workflow's canonical input convention,
+the importer does not require lowercase, alphabetical order, or `_bound`.
+Unknown cofactors and empty components remain errors. State validation does
+not rename raw directories; command-line filters and exception entries still
+use their exact names. `free`, `complex`, and `*_complex` are also recognized
+case-insensitively.
 
 Run the regular import dry run to see both range and QC file errors. After
 reviewing a construct finding, record the exact protein, raw state, construct,
