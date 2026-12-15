@@ -264,6 +264,23 @@ def write_metadata(yaml, saturation, destination, gene, runs):
     print(f"METADATA {target}")
 
 
+def qc_source(folder, filename):
+    preferred = folder / filename
+    if filename in ALTERNATES and (not preferred.is_file() or preferred.stat().st_size == 0):
+        return folder / ALTERNATES[filename]
+    return preferred
+
+
+def matches_destination(folder, target):
+    for filename, module in FILES.items():
+        source = qc_source(folder, filename)
+        destination = target / module / filename
+        if not (source.is_file() and source.stat().st_size > 0 and destination.is_file()
+                and filecmp.cmp(source, destination, shallow=False)):
+            return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", nargs="?", type=Path, help="Root of mavisp_ensemble_md_data")
@@ -368,23 +385,32 @@ def main():
         copies = []
         run_unchanged = 0
         if len(folders) != 1:
-            print(f"ERROR {target}: multiple source runs")
-            for _, folder in folders:
-                print(f"  {folder}")
-            errors += 1
+            matches = [(state, folder) for state, folder in folders
+                       if (gene, state, construct) not in blocked and matches_destination(folder, target)]
+            if matches:
+                print(f"WARNING {target}: multiple source runs; existing XVGs match an eligible source")
+                matched = {folder for _, folder in matches}
+                for _, folder in folders:
+                    status = "matches existing files" if folder in matched else "competing source"
+                    print(f"  {folder} ({status})")
+                unchanged += len(FILES)
+                plans.append(((gene, construct, replicate), matches[0][1].parent, []))
+                continue
+            else:
+                print(f"ERROR {target}: multiple source runs")
+                for _, folder in folders:
+                    print(f"  {folder}")
+                errors += 1
         for _, folder in folders:
             if not folder.is_dir():
                 print(f"ERROR missing Mol_An directory: {folder}")
                 errors += 1
                 continue
             for filename, module in FILES.items():
-                source = folder / filename
-                alternate = folder / ALTERNATES[filename] if filename in ALTERNATES else None
-                if (not source.is_file() or source.stat().st_size == 0) and alternate is not None:
-                    source = alternate
+                source = qc_source(folder, filename)
                 destination = target / module / filename
                 if not source.is_file() or source.stat().st_size == 0:
-                    expected = f"{folder / filename} or {alternate}" if alternate else str(source)
+                    expected = f"{folder / filename} or {source}" if source.name != filename else str(source)
                     print(f"ERROR missing or empty required XVG: {expected}")
                     errors += 1
                     continue

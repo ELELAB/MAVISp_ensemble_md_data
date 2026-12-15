@@ -49,8 +49,8 @@ class ConstructLayoutTests(unittest.TestCase):
             duplicate.mkdir(parents=True)
             (duplicate / "production.xtc").touch()
             result = self.run_script("import_ensemble_qc.py", *args)
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("multiple source runs", result.stdout)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("existing XVGs match an eligible source", result.stdout)
 
     def test_import_reads_single_replicate_stability_ranges(self):
         for curated_run in ("md", "md_25"):
@@ -162,6 +162,50 @@ class ConstructLayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             imported = destination / "DLG4/AFDB_311-394/md_rep1/timeseries/rmsd_mainchain/rmsd.xvg"
             self.assertEqual(imported.read_text(), "0 1\n")
+
+    def test_duplicate_sources_require_a_complete_match_to_one_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saturation = root / "saturation"
+            source = root / "raw"
+            destination = root / "destination"
+            ensemble = saturation / "PPIF/ensemble_mode"
+            (ensemble / "stability/md/AFDB_44-207").mkdir(parents=True)
+            for project, value in (("cosmic_tsg", "0 1\n"), ("other", "0 2\n")):
+                analysis = source / f"{project}/ppif/free/AF_44-207/replicate1/CHARMM36/md/Mol_An"
+                analysis.mkdir(parents=True)
+                (analysis.parent / "production.xtc").touch()
+                for name in QC_FILES:
+                    raw_name = "rmsd_Protein.xvg" if project == "cosmic_tsg" and name == "rmsd.xvg" else name
+                    (analysis / raw_name).write_text(value)
+
+            args = (destination, "--source", source, "--saturation", saturation)
+            first = self.run_script("import_ensemble_qc.py", *args, "--project", "cosmic_tsg", "--apply")
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            target = destination / "PPIF/AFDB_44-207/md_rep1/timeseries"
+            files = {path: path.read_bytes() for path in target.rglob("*.xvg")}
+            resolved = self.run_script("import_ensemble_qc.py", *args, "--apply")
+            self.assertEqual(resolved.returncode, 0, resolved.stdout + resolved.stderr)
+            self.assertIn("existing XVGs match an eligible source", resolved.stdout)
+            self.assertIn("cosmic_tsg", resolved.stdout)
+            self.assertIn("(competing source)", resolved.stdout)
+            self.assertIn("Copied 0 files", resolved.stdout)
+            self.assertEqual({path: path.read_bytes() for path in files}, files)
+
+            rmsd = target / "rmsd_mainchain/rmsd.xvg"
+            rmsd.unlink()
+            incomplete = self.run_script("import_ensemble_qc.py", *args, "--apply", "--skip-errors")
+            self.assertEqual(incomplete.returncode, 1)
+            self.assertIn("ERROR", incomplete.stdout)
+            self.assertIn("multiple source runs", incomplete.stdout)
+            self.assertFalse(rmsd.exists())
+
+            rmsd.write_text("0 2\n")
+            mixed = self.run_script("import_ensemble_qc.py", *args, "--apply", "--skip-errors")
+            self.assertEqual(mixed.returncode, 1)
+            self.assertIn("multiple source runs", mixed.stdout)
+            self.assertNotIn("existing XVGs match an eligible source", mixed.stdout)
+            self.assertEqual(rmsd.read_text(), "0 2\n")
 
     def test_partial_apply_imports_only_complete_passing_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
