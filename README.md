@@ -119,7 +119,7 @@ against curated `ensemble_mode` data. For `free`, it reads construct ranges
 from `stability/md`, `stability/md_25`, `stability/md_repN`, and
 `stability/md_repN_25` folders. If these provide no usable range, the
 importer infers coverage from the `residue` column in
-`sasa/<md run>/acc_REL.csv`. The report identifies when SASA supplies the
+`sas/<md run>/acc_REL.csv`. The report identifies when SASA supplies the
 reference. For `complex` and
 `*_complex`, it reconstructs consecutive residue ranges from the `residue`
 column in `local_interactions/*/acc_REL.csv`. A match to any range set in

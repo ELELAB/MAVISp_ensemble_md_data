@@ -108,7 +108,7 @@ def interaction_ranges(ensemble):
 
 
 def sasa_ranges(ensemble):
-    return accessibility_ranges(path for path in (ensemble / "sasa").glob("md*/acc_REL.csv")
+    return accessibility_ranges(path for path in (ensemble / "sas").glob("md*/acc_REL.csv")
                                 if MD_RUN_NAME.fullmatch(path.parent.name))
 
 
@@ -169,8 +169,8 @@ def audit_constructs(observed, saturation, exceptions):
             if module == "stability" and not curated:
                 curated = sasa_ranges(ensemble)
                 if curated:
-                    reference_module = "sasa"
-                    print(f"INFO {gene}: using {ensemble / 'sasa'} for free-state residue ranges")
+                    reference_module = "sas"
+                    print(f"INFO {gene}: using {ensemble / reference_module} for free-state residue ranges")
             cache[cache_key] = (reference_module, curated)
         reference_module, curated = cache[cache_key]
         if tuple(parse_construct(construct)[1]) in curated:
