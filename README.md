@@ -106,7 +106,9 @@ and previews changes by default. It writes the three QC XVGs beneath
 construct against the curated metadata before publishing. It skips variant
 constructs and run folders without XTC files. If two eligible source runs
 target the same protein, construct, and replicate, the importer reports
-both paths and stops before copying.
+both paths and stops before copying. If all three existing destination XVGs
+match a single eligible source run file for file, the importer reports the
+matching and competing paths as a warning and keeps the existing files.
 
 Use the read-only construct audit before importing a batch:
 
@@ -155,8 +157,7 @@ python app/import_ensemble_qc.py /path/to/mavisp_ensemble_md_data \
 Include the same source, saturation, filter, and exception options you used
 for the dry run. Runs with errors are listed as `SKIPPED ERROR` with their
 source directories, and the command exits with status 1 if any run failed
-even when other runs were imported. Runs that share a destination are all
-skipped. A destination file with different content is left intact.
+even when other runs were imported. Unresolved runs that share a destination are all skipped. A destination file with different content is left intact.
 
 ### Generate metadata for imported runs
 
