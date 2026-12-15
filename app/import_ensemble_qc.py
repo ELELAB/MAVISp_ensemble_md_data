@@ -13,7 +13,7 @@ import re
 import shutil
 import tempfile
 
-from construct_names import normalize_construct, parse_construct
+from construct_names import COFACTOR_CODES, normalize_construct, parse_construct
 
 DEFAULT_SOURCE = Path("/data/raw_data/computational_data/simulations_data")
 DEFAULT_SATURATION = DEFAULT_SOURCE.with_name("mavisp_data_saturation")
@@ -137,6 +137,17 @@ def read_exceptions(path):
     return exceptions
 
 
+# Cofactor codes from MAVISp, plus the NAD/FAD aliases used by
+# MAVISp_automatization's COFACTOR_METADATA_MAP.
+STATE_COFACTORS = frozenset(code.casefold() for code in COFACTOR_CODES) | {"nad", "fad"}
+
+
+def is_cofactor_state(state):
+    """Accept any nonempty cofactor sequence, optionally ending in _bound."""
+    tokens = state.casefold().removesuffix("_bound").split("_")
+    return all(token in STATE_COFACTORS for token in tokens)
+
+
 def audit_constructs(observed, saturation, exceptions):
     by_protein = defaultdict(set)
     for gene, _, construct in observed:
@@ -152,12 +163,12 @@ def audit_constructs(observed, saturation, exceptions):
     blocked = set()
     for (gene, state, construct), paths in sorted(observed.items()):
         ensemble = saturation / gene / "ensemble_mode"
-        if state == "free":
+        if state.casefold() == "free" or is_cofactor_state(state):
             module, read_ranges = "stability", stability_ranges
-        elif state == "complex" or state.endswith("_complex"):
+        elif state.casefold() == "complex" or state.casefold().endswith("_complex"):
             module, read_ranges = "local_interactions", interaction_ranges
         else:
-            print(f"ERROR unsupported_state {gene} {state} {construct}: expected free, complex or *_complex")
+            print(f"ERROR unsupported_state {gene} {state} {construct}: expected free, complex, *_complex or supported cofactors separated by _ (optional _bound)")
             for path in sorted(paths):
                 print(f"  {path}")
             blocked.add((gene, state, construct))
@@ -170,7 +181,7 @@ def audit_constructs(observed, saturation, exceptions):
                 curated = sasa_ranges(ensemble)
                 if curated:
                     reference_module = "sas"
-                    print(f"INFO {gene}: using {ensemble / reference_module} for free-state residue ranges")
+                    print(f"INFO {gene}: using {ensemble / reference_module} for {state.casefold()}-state residue ranges")
             cache[cache_key] = (reference_module, curated)
         reference_module, curated = cache[cache_key]
         if tuple(parse_construct(construct)[1]) in curated:
