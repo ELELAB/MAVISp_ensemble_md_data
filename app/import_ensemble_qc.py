@@ -63,11 +63,14 @@ def simulation_folders(source, genes, project_filter):
             yield from sorted(gene.glob("*/*/replicate*/*/md"))
 
 
+MD_RUN_NAME = re.compile(r"md(?:_rep[1-9][0-9]*)?(?:_25)?")
+
+
 def stability_ranges(ensemble):
     stability = ensemble / "stability"
     ranges = set()
     for replicate in sorted(stability.glob("md*")):
-        if not replicate.is_dir() or not re.fullmatch(r"md(?:_rep[1-9][0-9]*)?(?:_25)?", replicate.name):
+        if not replicate.is_dir() or not MD_RUN_NAME.fullmatch(replicate.name):
             continue
         for folder in sorted(replicate.iterdir()):
             if not folder.is_dir() or folder.name.startswith("."):
@@ -79,9 +82,9 @@ def stability_ranges(ensemble):
     return ranges
 
 
-def interaction_ranges(ensemble):
+def accessibility_ranges(paths):
     ranges = set()
-    for path in sorted((ensemble / "local_interactions").glob("*/acc_REL.csv")):
+    for path in sorted(paths):
         if path.parent.name.startswith("."):
             continue
         try:
@@ -98,6 +101,15 @@ def interaction_ranges(ensemble):
             intervals.append(f"{positions[0]}-{positions[-1]}")
         ranges.add(tuple(intervals))
     return ranges
+
+
+def interaction_ranges(ensemble):
+    return accessibility_ranges((ensemble / "local_interactions").glob("*/acc_REL.csv"))
+
+
+def sasa_ranges(ensemble):
+    return accessibility_ranges(path for path in (ensemble / "sasa").glob("md*/acc_REL.csv")
+                                if MD_RUN_NAME.fullmatch(path.parent.name))
 
 
 WAIVABLE_ISSUES = {"range_mismatch", "no_curated_range"}
@@ -152,8 +164,15 @@ def audit_constructs(observed, saturation, exceptions):
             continue
         cache_key = (gene, module)
         if cache_key not in cache:
-            cache[cache_key] = read_ranges(ensemble)
-        curated = cache[cache_key]
+            curated = read_ranges(ensemble)
+            reference_module = module
+            if module == "stability" and not curated:
+                curated = sasa_ranges(ensemble)
+                if curated:
+                    reference_module = "sasa"
+                    print(f"INFO {gene}: using {ensemble / 'sasa'} for free-state residue ranges")
+            cache[cache_key] = (reference_module, curated)
+        reference_module, curated = cache[cache_key]
         if tuple(parse_construct(construct)[1]) in curated:
             continue
         issue = "range_mismatch" if curated else "no_curated_range"
@@ -165,7 +184,7 @@ def audit_constructs(observed, saturation, exceptions):
         else:
             status = "ERROR"
             blocked.add((gene, state, construct))
-        print(f"{status} {issue} {gene} {state} {construct} | {ensemble / module}: {reference}")
+        print(f"{status} {issue} {gene} {state} {construct} | {ensemble / reference_module}: {reference}")
         if key in exceptions:
             print(f"  Reason: {exceptions[key]}")
         for path in sorted(paths):
