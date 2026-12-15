@@ -77,9 +77,9 @@ class ConstructLayoutTests(unittest.TestCase):
     def test_free_range_falls_back_to_md_sasa(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            ensemble = root / "saturation/DLG4/ensemble_mode"
+            ensemble = root / "saturation/TCL1B/ensemble_mode"
             for run, residues in (("md_rep1", [10, 11, 14, 15]), ("bioemu_run1", [1, 2])):
-                folder = ensemble / "sasa" / run
+                folder = ensemble / "sas" / run
                 folder.mkdir(parents=True)
                 (folder / "acc_REL.csv").write_text(
                     "residue,acc_average,acc_std\n"
@@ -89,22 +89,22 @@ class ConstructLayoutTests(unittest.TestCase):
             for state, construct in (
                 ("free", "AF_10-11_14-15"), ("free", "AF_1-2"), ("complex", "AF_10-11_14-15"),
             ):
-                md = source / f"study/dlg4/{state}/{construct}/replicate1/CHARMM36/md"
+                md = source / f"study/tcl1b/{state}/{construct}/replicate1/CHARMM36/md"
                 md.mkdir(parents=True)
                 (md / "production.xtc").touch()
             args = ("--audit-constructs", "--source", source, "--saturation", root / "saturation")
             result = self.run_script("import_ensemble_qc.py", *args)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("for free-state residue ranges", result.stdout)
-            self.assertIn("ERROR range_mismatch DLG4 free AFDB_1-2", result.stdout)
-            self.assertIn("ERROR no_curated_range DLG4 complex AFDB_10-11_14-15", result.stdout)
-            self.assertNotIn("ERROR range_mismatch DLG4 free AFDB_10-11_14-15", result.stdout)
+            self.assertIn("/sas for free-state residue ranges", result.stdout)
+            self.assertIn("ERROR range_mismatch TCL1B free AFDB_1-2", result.stdout)
+            self.assertIn("ERROR no_curated_range TCL1B complex AFDB_10-11_14-15", result.stdout)
+            self.assertNotIn("ERROR range_mismatch TCL1B free AFDB_10-11_14-15", result.stdout)
 
             (ensemble / "stability/md/AFDB_1-2").mkdir(parents=True)
             result = self.run_script("import_ensemble_qc.py", *args, "--state", "free")
             self.assertEqual(result.returncode, 1)
-            self.assertNotIn("for free-state residue ranges", result.stdout)
-            self.assertIn("ERROR range_mismatch DLG4 free AFDB_10-11_14-15", result.stdout)
+            self.assertNotIn("/sas for free-state residue ranges", result.stdout)
+            self.assertIn("ERROR range_mismatch TCL1B free AFDB_10-11_14-15", result.stdout)
 
     def test_state_specific_ranges_and_waived_mismatches(self):
         with tempfile.TemporaryDirectory() as tmp:
